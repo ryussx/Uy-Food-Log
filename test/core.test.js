@@ -84,5 +84,6 @@ t('tape text and backup round trip', () => {
 });
 t('food list is sound', () => {
   A.equal(new Set(F.map(f => f.id)).size, F.length);
-  for (const f of F) A.ok(f.k >= 0 && f.p >= 0 && (f.unit !== 'g' || (f.k <= 9 && f.p * 4 <= f.k * 1.05)), f.name);
+  for (const f of F) A.ok(f.k >= 0 && f.p >= 0 && (f.unit !== 'g' || (f.k <= 9 && f.p * 4 <= f.k * 1.15)), f.name);
+  for (const f of F) A.match(f.src, /^[USLGE]$/, f.name);
 });

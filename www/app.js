@@ -47,6 +47,13 @@ function usage() {
   return u;
 }
 const per = f => f.unit === 'g' ? 'g' : f.unit;
+const SRC = { U: 'USDA', S: 'USDA, similar food', L: 'product label', G: 'your log', E: 'estimate', M: 'entered by you' };
+const source = f => {
+  const b = FOODS.find(x => x.id === f.id), mine = SRC.M;
+  if (!b) return `Calories: ${mine}. Protein: ${mine}.`;
+  const c = SRC[b.src];
+  return `Calories: ${Math.abs(f.k - b.k) > 1e-3 ? mine : c}. Protein: ${Math.abs(f.p - b.p) > 1e-3 ? mine : f.est ? 'estimate' : c}.`;
+};
 const rate = f => `${N(f.k, 3)} cal, ${f.est ? '~' : ''}${N(f.p, 3)}g protein per ${per(f)}`;
 
 /* ---------- helpers ---------- */
@@ -126,7 +133,7 @@ function renderHistory() {
   }
   return h;
 }
-function foodRow(f, act, extra = '') { return `<button class="item" data-a="${act}" data-v="${esc(f.id)}"><span class="grow">${f.fav ? '★ ' : ''}${esc(f.name)}<br><span class="n small dim">${rate(f)}</span></span>${extra}</button>`; }
+function foodRow(f, act, extra = '') { return `<button class="item" data-a="${act}" data-v="${esc(f.id)}"><span class="grow">${f.fav ? '★ ' : ''}${esc(f.name)}<br><span class="n small dim">${rate(f)}</span>${act === 'editfood' ? `<br><span class="small dim">${source(f)}</span>` : ''}</span>${extra}</button>`; }
 const cats = () => ['', 'Mine', 'Starred', ...new Set(FOODS.map(f => f.cat)), 'Hidden'];
 function foodList() {
   let fs = foods(foodCat === 'Hidden');
@@ -138,7 +145,7 @@ function renderFoods() {
   return `<div class="row sp"><h1>Foods</h1><button class="btn go" data-a="newfood">+ New food</button></div>
   <input id="fq" type="search" placeholder="Search foods" value="${esc(foodQ)}" autocomplete="off" style="margin-top:10px">
   <div class="chips" style="margin:0 -14px">${cats().map(c => `<button class="chip ${c === foodCat ? 'on' : ''}" data-a="cat" data-v="${esc(c)}">${esc(c || 'All')}</button>`).join('')}</div>
-  <p class="small dim" style="margin:0 4px 10px">~ marks an estimated protein value. Tap a food to correct it.</p><div id="flist">${foodList()}</div>`;
+  <p class="small dim" style="margin:0 4px 10px">Each food shows where its numbers come from. ~ means the protein is an estimate. Tap a food to correct it.</p><div id="flist">${foodList()}</div>`;
 }
 function renderSettings() {
   const s = S.settings, t = C.targetFor(S, cur), bk = C.balance(S, cur, 'k'), bp = C.balance(S, cur, 'p');
@@ -321,8 +328,8 @@ function foodForm(f) {
   const isNew = !f, unit = f ? f.unit : 'g', per0 = unit === 'g' ? 100 : 1, r = x => +(x * per0).toFixed(3);
   const d = open(`<div class="row sp"><h1>${isNew ? 'New food' : 'Edit food'}</h1><button class="link" data-a="close">Cancel</button></div>
   <label class="f">Name<input id="fn" value="${esc(f ? f.name : pq || foodQ)}" autocomplete="off"></label>
-  <label class="f">Measured by<select id="fu"><option value="g" ${unit === 'g' ? 'selected' : ''}>Weight in grams</option>${['pc', 'serving', 'sachet', 'pack', 'cup', 'bottle', 'can', 'glass'].map(u => `<option ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
-  <p class="small dim" id="fh" style="margin:12px 0 0"></p>
+  <label class="f">Measured by<select id="fu"><option value="g" ${unit === 'g' ? 'selected' : ''}>Weight in grams</option>${['pc', 'serving', 'sachet', 'pack', 'cup', 'bottle', 'can', 'glass', 'ml'].map(u => `<option ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+  ${f ? `<p class="small dim" style="margin:12px 0 0">${source(f)}</p>` : ''}<p class="small dim" id="fh" style="margin:12px 0 0"></p>
   <div class="left" style="grid-template-columns:repeat(3,1fr)"><label class="f" style="margin:0" id="fpl"><span>Per grams</span><input id="fg" inputmode="decimal" value="${per0}"></label><label class="f" style="margin:0">Calories<input id="fk" inputmode="decimal" value="${f ? r(f.k) : ''}"></label><label class="f" style="margin:0">Protein (g)<input id="fp" inputmode="decimal" value="${f ? r(f.p) : ''}"></label></div>
   <div class="n" id="fo" style="margin:10px 0 0;min-height:24px"></div>
   ${f && dayList(cur).some(e => e.fid === f.id) ? `<label class="row" style="padding:8px 0"><input type="checkbox" id="fa" checked><span>Also update it in today's log</span></label>` : ''}
