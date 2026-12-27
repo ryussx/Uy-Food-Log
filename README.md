@@ -8,10 +8,14 @@ Every push to `main` builds a new APK and replaces the file at that link. Instal
 
 ## Where things are
 
-- `www/foods.js`: the built-in food list, one line per food with its source (USDA SR Legacy, product label, past logs or estimate).
+- `www/foods.js`: the main food list, one line per food with its source.
+- `www/db-fnri.js`: Philippine Food Composition Tables (DOST-FNRI), from [nedpals/fct-fnri-api](https://github.com/nedpals/fct-fnri-api). Calories are 4 x protein + 9 x fat + 4 x carbohydrate.
+- `www/db-usda.js`: USDA National Nutrient Database, SR Legacy, with shortened names.
 - `www/core.js`: day reset, leftovers, carryover, targets and search.
 - `www/app.js`, `www/app.css`: the screens.
 - `test/core.test.js`: run with `npm test`.
+
+Online search uses [Open Food Facts](https://world.openfoodfacts.org) (Open Database License). Only the search words are sent.
 
 Logs are kept on the phone only. Use Settings, Export backup to keep a copy.
 

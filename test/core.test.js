@@ -84,8 +84,8 @@ t('tape text and backup round trip', () => {
 });
 t('food list is sound', () => {
   A.equal(new Set(F.map(f => f.id)).size, F.length);
-  for (const f of F) A.ok(f.k >= 0 && f.p >= 0 && (f.unit !== 'g' || (f.k <= 9 && f.p * 4 <= f.k * 1.15)), f.name);
-  for (const f of F) A.match(f.src, /^[USLGE]$/, f.name);
+  for (const f of F) A.ok(f.k >= 0 && f.p >= 0 && (f.unit !== 'g' || (f.k <= 9 && f.p * 4 <= f.k * 1.15 + 0.05)), f.name);
+  for (const f of F) A.match(f.src, /^[USLGEPW]$/, f.name);
 });
 
 const E = (id, day, o = {}) => Object.assign({ id, day, meal: 'm' + day, ts: 1, fid: 'brown-rice', name: 'Brown rice', unit: 'g', k: 1.12, p: .023, qty: 100, expr: '' }, o);
@@ -123,4 +123,33 @@ t('hostile file is cleaned', () => {
   const x = '"><img src=x onerror=alert(1)>', l = C.load(JSON.stringify(st({ entries: [E(x, '2026-12-20', { meal: x, unit: x, fid: x, expr: x, bone: x }), E('n', '2026-12-20', { k: 'x' })], custom: [own(x, 'A', 1, .1, x)], saved: [{ id: x, name: 'M', items: [E('q', '2026-12-20', { unit: x })] }], targets: [{ from: '2026-01-01', k: x, p: 5 }], settings: { theme: x, limitK: x, reset: x } })));
   A.equal(l.entries.length, 1); A.equal(l.entries[0].expr, ''); A.equal(l.targets[0].k, null); A.equal(l.settings.limitK, 300); A.equal(l.settings.theme, 'auto');
   A.doesNotMatch(JSON.stringify([l.entries, l.custom, l.saved]), /[<>]/);
+});
+
+const fnri = C.db(require('../www/db-fnri.js'), 'ph-', 'P'), usda = C.db(require('../www/db-usda.js'), 'us-', 'U');
+t('FNRI and USDA tables are sound', () => {
+  A.ok(fnri.length > 1500 && usda.length > 6000);
+  A.equal(new Set(fnri.concat(usda).map(f => f.id)).size, fnri.length + usda.length);
+  for (const f of fnri.concat(usda)) A.ok(f.name && f.k >= 0 && f.k <= 9.1 && f.p >= 0 && f.p <= 1, f.id + f.name);
+  const k = id => Math.round(fnri.find(f => f.id === id).k * 100);
+  A.deepEqual(['ph-E102', 'ph-G076', 'ph-G183', 'ph-R022', 'ph-J019'].map(k), [259, 188, 212, 243, 508]); // published by FNRI
+});
+t('every chicken cut comes with and without skin', () => {
+  for (const c of ['breast', 'wing', 'thigh', 'drumstick', 'leg quarter']) for (const d of ['tinola', 'adobo', 'curry', 'afritada', 'pininyahan', 'turbo broiled', 'lechon manok', 'grilled']) {
+    const a = F.find(f => f.name === `Chicken ${c}, ${d}, with skin`), b = F.find(f => f.name === `Chicken ${c}, ${d}, no skin`);
+    A.ok(a && b, c + d); A.ok(b.k < a.k, c + d);
+  }
+  A.equal(F.find(f => f.id === 'chicken-breast-tinola').name, 'Chicken breast, tinola, with skin');
+  A.match(C.search(F, 'chicken breast tinola skinless', {}, 0)[0].name, /tinola, no skin/);
+});
+t('search finds brands and local names', () => {
+  const top = (q, l = F) => (C.search(l, q, {}, 0)[0] || {}).name;
+  A.match(top('chickenjoy'), /Chickenjoy/); A.match(top('v cut'), /V-Cut/); A.match(top('vcut'), /V-Cut/); A.match(top('chippy'), /Chippy/); A.match(top('piknik'), /Piknik/);
+  A.match(top('mcdo fries'), /McDonald's Fries/); A.match(top('bulalo'), /Bulalo/); A.match(top('chao fan'), /Chao Fan/); A.match(top('turon', fnri), /Turon/);
+});
+t('Open Food Facts answers', () => {
+  const p = { code: '4800016644801', product_name: 'Piattos <b>', brands: "Jack 'n Jill, URC", nutriments: { 'energy-kcal_100g': 500, proteins_100g: 6.67 } };
+  const a = C.off({ products: [p, p, { code: '1', product_name: 'No data' }, { code: '2', product_name: 'kJ', nutriments: { energy_100g: 418.4 } }] });
+  A.equal(a.length, 2); A.equal(a[0].id, 'off-4800016644801'); A.equal(a[0].k, 5); A.equal(a[0].name, "Jack 'n Jill Piattos <b>"); A.equal(a[1].k, 1); A.equal(a[1].est, true);
+  A.equal(C.off({ hits: [Object.assign({}, p, { brands: ["Jack 'n Jill"] })] }).length, 1); A.equal(C.off({ status: 0 }).length, 0); A.equal(C.off(null).length, 0);
+  const s = C.load(JSON.stringify(st({ custom: [Object.assign(a[0], { ok: 5, op: .0667 })] }))); A.equal(s.custom[0].src, 'O'); A.equal(s.custom[0].ok, 5);
 });

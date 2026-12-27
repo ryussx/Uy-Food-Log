@@ -123,22 +123,25 @@ const near = (a, b) => { // one typo apart
   return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) ||
     (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
 };
-// usage: {foodId: {n, last}}; more often and more recent ranks first
-C.search = (foods, q, usage, now) => {
+const tokens = new Map();
+const tok = t => { let v = tokens.get(t); if (!v) tokens.set(t, v = C.plain(t).split(' ')); return v; };
+// usage: {foodId: {n, last}}; more often and more recent ranks first. Typos are only tried when nothing matches.
+C.search = (foods, q, usage, now, exact) => { const r = find(foods, q, usage, now, false); return exact || r.length || !q.trim() ? r : find(foods, q, usage, now, true); };
+const find = (foods, q, usage, now, typos) => {
   const words = C.plain(q).split(' ').filter(Boolean);
   const use = f => { const u = usage[f.id]; return u ? 5 + Math.log2(1 + u.n) * 4 + Math.max(0, 14 - (now - u.last) / 864e5) : 0; };
   const res = [];
   for (const f of foods) {
     let score = use(f) + (f.fav ? 30 : 0) + (f.rank || 0);
     if (words.length) {
-      const name = C.plain(f.name).split(' '), extra = C.plain(f.words || '').split(' ');
+      const name = tok(f.name), extra = f.words ? tok(f.words) : [];
       let ok = true;
       for (const w of words) {
         let s = 0;
         if (name.includes(w)) s = 40; else if (name.some(n => n.startsWith(w))) s = 32;
         else if (extra.includes(w)) s = 22; else if (extra.some(n => n.startsWith(w))) s = 16;
         else if (w.length > 2 && name.concat(extra).some(n => n.includes(w))) s = 8;
-        else if (w.length > 3 && name.concat(extra).some(n => near(w, n) || near(w, n.slice(0, w.length)))) s = 5;
+        else if (typos && w.length > 3 && name.concat(extra).some(n => near(w, n) || near(w, n.slice(0, w.length)))) s = 5;
         if (!s) { ok = false; break; }
         score += s;
       }
@@ -185,10 +188,15 @@ const cleanItem = i => {
   const o = { fid: cid(i.fid) || 'quick', name: txt(i.name) || 'Item', unit: unit(i.unit), k: i.k, p: i.p, qty: i.qty };
   if (typeof i.expr === 'string') o.expr = /^[\d.+*/-]*$/.test(i.expr) ? i.expr.slice(0, 60) : '';
   for (const f of ['bone', 'uneaten']) if (isN(i[f])) o[f] = i[f];
+  if (/^[A-Z]$/.test(i.src)) o.src = i.src;
   return o;
 };
 const okItem = i => i && typeof i === 'object' && isN(i.k) && isN(i.p) && isN(i.qty) && typeof i.name === 'string';
-const cleanFood = f => ({ id: cid(f.id), name: txt(f.name), unit: unit(f.unit), k: f.k, p: f.p, words: txt(f.words), cat: 'Mine', est: !!f.est });
+const cleanFood = f => {
+  const o = { id: cid(f.id), name: txt(f.name), unit: unit(f.unit), k: f.k, p: f.p, words: txt(f.words), cat: 'Mine', est: !!f.est };
+  if (f.src === 'O') { o.src = 'O'; if (isN(f.ok) && isN(f.op)) { o.ok = f.ok; o.op = f.op; } }
+  return o;
+};
 const okFood = f => f && typeof f === 'object' && typeof f.name === 'string' && txt(f.name) && isN(f.k) && isN(f.p);
 C.FOODS_V = 'foods-1';
 // Returns a clean state, or throws if the file is not one of ours.
@@ -266,6 +274,22 @@ C.merge = (mine, inc, base, withLog) => {
     if (r.entries) s.entries.sort((a, b) => a.ts - b.ts);
   }
   return { state: s, r };
+};
+/* ---------- databases ---------- */
+C.db = (text, prefix, src) => text.split('\n').map(l => { const [id, name, k, p] = l.split('|'); return { id: prefix + id, name, k: +k, p: +p, unit: 'g', words: '', cat: src === 'P' ? 'FNRI' : 'USDA', src, est: false }; });
+// Reads an Open Food Facts answer (either search service, or one product) into foods per gram.
+C.off = d => {
+  const list = d && (d.products || d.hits || (d.product ? [d.product] : [])), out = [], seen = new Set();
+  for (const x of Array.isArray(list) ? list : []) {
+    if (!x || typeof x !== 'object') continue;
+    const n = x.nutriments || {}, num = v => (v === '' || v == null ? NaN : +v);
+    let k = num(n['energy-kcal_100g']); if (!isFinite(k)) k = num(n['energy_100g']) / 4.184;
+    const p = num(n.proteins_100g), code = String(x.code || '').replace(/\D/g, ''), brand = txt(Array.isArray(x.brands) ? x.brands[0] : String(x.brands || '').split(',')[0], 40), nm = txt(x.product_name || x.product_name_en, 90);
+    if (!code || !nm || seen.has(code) || !(k >= 0 && k <= 910) || p > 100 || p < 0) continue;
+    seen.add(code);
+    out.push({ id: 'off-' + code, name: brand && !C.plain(nm).includes(C.plain(brand)) ? brand + ' ' + nm : nm, unit: 'g', k: +(k / 100).toFixed(4), p: isFinite(p) ? +(p / 100).toFixed(4) : 0, words: code, cat: 'Mine', est: !isFinite(p), src: 'O' });
+  }
+  return out;
 };
 root.C = C;
 if (typeof module !== 'undefined') module.exports = C;
