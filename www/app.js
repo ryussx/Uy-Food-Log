@@ -164,7 +164,7 @@ function renderSettings() {
   <p class="small dim" style="margin:6px 0 0">The balance never clears by itself. It counts finished days with food logged, and needs a target. Today's calorie target won't be pushed below ${N(C.FLOOR)}; any extra stays in the balance.</p></div>
   <h2>Day reset</h2><div class="card"><label class="set"><span>New day starts at<br><span class="small dim">3:00 AM keeps late-night food on the same day</span></span><input type="time" data-s="reset" value="${s.reset}"></label></div>
   <h2>Look</h2><div class="card"><label class="set"><span>Theme</span><select data-s="theme">${[['auto', 'Phone setting'], ['light', 'Light'], ['dark', 'Dark']].map(o => `<option value="${o[0]}" ${o[0] === s.theme ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label></div>
-  <h2>Backup</h2><div class="card"><p style="margin-top:0">Your log is saved only on this phone. Export a copy now and then, and before uninstalling.</p><div class="row"><button class="btn go grow" data-a="export">Export backup</button><label class="btn grow" style="text-align:center">Import backup<input type="file" id="imp" accept=".json,application/json,text/plain,application/octet-stream"></label></div></div>`;
+  <h2>Backup</h2><div class="card"><p style="margin-top:0">Your log is saved only on this phone. Export a copy now and then, and before uninstalling.</p><div class="row"><button class="btn go grow" data-a="export">Export backup</button><label class="btn grow" style="text-align:center">Import file<input type="file" id="imp" accept=".json,application/json,text/plain,application/octet-stream"></label></div><div class="set" style="margin-top:12px"><span>Share only my foods and saved meals<br><span class="small dim">Leaves out your log, targets and body details</span></span><button class="btn" data-a="sharefoods">Share foods</button></div></div>`;
 }
 function render() {
   if (!cur) return;
@@ -310,7 +310,7 @@ function saveMeal(id) {
 }
 function logMeal(id) {
   const m = S.saved.find(x => x.id === id); if (!m) return;
-  const its = m.items.map(i => { const f = i.fid !== 'quick' && food(i.fid); return f ? Object.assign({}, i, { name: f.name, k: f.k, p: f.p }) : i; });
+  const its = m.items.map(i => { const f = i.fid !== 'quick' && food(i.fid); return f && f.unit === i.unit ? Object.assign({}, i, { name: f.name, k: f.k, p: f.p }) : i; });
   const d = open(`<h1>${esc(m.name)}</h1><p class="small dim" style="margin:0 0 8px">Change any amount, or clear it to leave that item out.</p>${its.map(i => `<div class="set"><span class="grow">${esc(i.name)}</span><label class="row"><input class="mq" inputmode="decimal" value="${i.qty}" style="width:96px" aria-label="${esc(i.name)} amount"><span class="small dim" style="width:46px">${esc(i.unit)}</span></label></div>`).join('')}
   <button class="big" id="ml" style="margin-top:14px">Log meal</button><div class="acts" style="margin-bottom:0"><button class="btn bad" id="mx">Delete saved meal</button></div>`);
   $('#ml', d).onclick = () => {
@@ -393,21 +393,47 @@ function body() {
 }
 
 /* ---------- backup ---------- */
-async function exportIt() {
-  const name = 'uy-food-log-' + C.key(new Date()) + '.json', data = JSON.stringify(S);
+async function sendFile(name, obj, title) {
+  const data = JSON.stringify(obj);
   try {
     if (P.Filesystem && P.Share) {
       const { uri } = await P.Filesystem.writeFile({ path: name, data, directory: 'CACHE', encoding: 'utf8' });
-      try { await P.Share.share({ title: name, files: [uri], dialogTitle: 'Save your backup' }); } catch (e) { if (!/cancel/i.test(e && e.message)) throw e; }
+      try { await P.Share.share({ title: name, files: [uri], dialogTitle: title }); } catch (e) { if (!/cancel/i.test(e && e.message)) throw e; }
       return;
     }
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' })); a.download = name; a.click();
   } catch (e) { toast('Export failed: ' + (e && e.message || 'unknown error')); }
 }
+const exportIt = () => sendFile('uy-food-log-' + C.key(new Date()) + '.json', S, 'Save your backup');
+function shareFoods() {
+  if (!S.custom.length && !S.saved.length && !Object.keys(S.edits).length) return toast('Nothing to share yet. Add a food or save a meal first.');
+  sendFile('uy-food-log-foods-' + C.key(new Date()) + '.json', C.foodsFile(S), 'Share your foods');
+}
+function swap(s) { S = s; cur = view = null; save(); theme(); tick(); }
 async function importIt(file) {
-  let s; try { s = C.load(await file.text()); } catch (e) { return toast('That file is not a UY Food Log backup.'); }
-  const n = new Set(s.entries.map(e => e.day)).size;
-  ask('Replace everything with this backup?', `The backup has ${n} logged day${n === 1 ? '' : 's'}. What is on this phone now will be replaced.`, 'Replace', () => { const old = S; S = s; cur = view = null; save(); theme(); tick(); toast('Backup restored.', 'Undo', () => { S = old; cur = view = null; save(); theme(); tick(); }); }, true);
+  let s; try { s = C.load(await file.text()); } catch (e) { return toast('That file is not a UY Food Log file.'); }
+  const n = new Set(s.entries.map(e => e.day)).size, pl = (x, w) => `${N(x, 0)} ${w}${x === 1 ? '' : 's'}`;
+  const has = `${pl(s.custom.length, 'added food')}, ${pl(s.saved.length, 'saved meal')}` + (s.foodsOnly ? '' : `, ${pl(n, 'logged day')}`);
+  const opt = (id, t, d) => `<button class="item" id="${id}"><span class="grow"><b>${t}</b><br><span class="small dim">${d}</span></span></button>`;
+  const d = open(`<div class="row sp"><h1>Import file</h1><button class="link" data-a="close">Cancel</button></div><p style="margin:4px 0 12px">In this file: ${has}.</p>
+  <div class="group">${opt('im1', 'Merge foods and saved meals', 'Best for a file from someone else. Their log stays out of yours.')}${s.foodsOnly ? '' : opt('im2', 'Merge everything', 'Best for your own data. Also adds the logged days to your totals.')}</div>
+  ${s.foodsOnly ? '' : `<div class="group">${opt('im3', '<span class="red">Replace everything on this phone</span>', 'Your current log, foods and settings are swapped for the file.')}</div>`}`);
+  $('#im1', d).onclick = () => { close(); mergeIn(s, false); };
+  if (s.foodsOnly) return;
+  $('#im2', d).onclick = () => { close(); mergeIn(s, true); };
+  $('#im3', d).onclick = () => { close(); ask('Replace everything with this file?', `What is on this phone now will be replaced with ${has}.`, 'Replace', () => { const old = S; swap(s); toast('Backup restored.', 'Undo', () => swap(old)); }, true); };
+}
+function mergeIn(inc, withLog) {
+  const old = S, bal = s => ['k', 'p'].map(w => C.plan(s, cur, w).balance), b0 = bal(old), { state, r } = C.merge(old, inc, FOODS, withLog), b1 = bal(state);
+  swap(state);
+  const line = (a, add, same) => `<div class="set"><span>${a}</span><span class="r"><b>${N(add, 0)} added</b><br><span class="small dim">${N(same, 0)} already here</span></span></div>`;
+  const w = (b, u) => b ? `${N(Math.abs(b))}${u} ${b > 0 ? 'over' : 'under'}` : 'zero', v = f => `${N(f.k, 3)} cal, ${N(f.p, 3)}g protein per ${esc(per(f))}`;
+  const moved = [[0, 'Calorie', ' cal'], [1, 'Protein', 'g']].filter(x => Math.abs(b0[x[0]] - b1[x[0]]) > 0.05);
+  const d = open(`<h1>Merged</h1><div class="card" style="margin-top:10px">${line('Foods', r.foods, r.foodsSame)}${line('Saved meals', r.meals, r.mealsSame)}${withLog ? line(`Log entries${r.days ? `<br><span class="small dim">${N(r.days, 0)} new day${r.days === 1 ? '' : 's'}</span>` : ''}`, r.entries, r.entriesSame) : ''}</div>
+  ${moved.length ? `<div class="card"><b>Your running balance changed</b>${moved.map(x => `<div class="small">${x[1]}: ${w(b0[x[0]], x[2])} → ${w(b1[x[0]], x[2])}</div>`).join('')}</div>` : ''}
+  ${r.differ.length ? `<h2>Different values, yours kept</h2><div class="card">${r.differ.map(f => `<div class="set" style="display:block"><b>${esc(f.name)}</b><div class="small">Yours: ${v(f.mine)}</div><div class="small dim">File: ${v(f.theirs)}</div></div>`).join('')}</div>` : ''}
+  <div class="row"><button class="btn grow" id="mu">Undo merge</button><button class="btn go grow" data-a="close">Done</button></div>`);
+  $('#mu', d).onclick = () => { close(); swap(old); toast('Merge undone.'); };
 }
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); }
@@ -435,7 +461,7 @@ const act = {
   newfood: () => foodForm(), editfood: v => foodForm(food(v)),
   target, body, usek: v => { setTarget(+v, C.targetFor(S, cur).p); toast(N(+v) + ' cal set as your daily target.'); }, usep: v => { setTarget(C.targetFor(S, cur).k, +v); toast(v + 'g protein set as your daily target.'); },
   clear: v => { const b = C.balance(S, cur, v), u = v === 'k' ? ' cal' : 'g protein'; ask(`Clear the ${v === 'k' ? 'calorie' : 'protein'} balance?`, `You are ${N(Math.abs(b))}${u} ${b > 0 ? 'over' : 'under'}. This sets it to zero from today. Your food history stays.`, 'Clear balance', () => { const c = { day: cur, on: C.key(new Date()), was: b }; S.clears[v].push(c); save(); render(); toast('Balance cleared.', 'Undo', () => { S.clears[v] = S.clears[v].filter(x => x !== c); save(); render(); }); }, true); },
-  export: exportIt
+  export: exportIt, sharefoods: shareFoods
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) { $('#toast').className = ''; act[b.dataset.a](b.dataset.v, b); } });
 document.addEventListener('input', e => {

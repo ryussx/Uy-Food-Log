@@ -77,7 +77,7 @@ t('search', () => {
   A.equal(C.search(F, 'rice', { 'java-rice': { n: 9, last: Date.now() } }, Date.now())[0].name, 'Java rice');
 });
 t('tape text and backup round trip', () => {
-  const e = { id: 'a', fid: 'brown-rice', day: '2026-12-27', qty: 138.3, k: 1.11, p: .026, unit: 'g', name: 'Brown rice' };
+  const e = { id: 'a', meal: 'm', ts: 5, fid: 'brown-rice', day: '2026-12-27', qty: 138.3, k: 1.11, p: .026, unit: 'g', name: 'Brown rice' };
   A.equal(C.tape([e]), '+153.5 - 138.3g Brown rice');
   const s = st({ entries: [e] }); A.deepEqual(C.load(JSON.stringify(s)), s);
   A.throws(() => C.load('{"v":9}')); A.throws(() => C.load('hello'));
@@ -86,4 +86,41 @@ t('food list is sound', () => {
   A.equal(new Set(F.map(f => f.id)).size, F.length);
   for (const f of F) A.ok(f.k >= 0 && f.p >= 0 && (f.unit !== 'g' || (f.k <= 9 && f.p * 4 <= f.k * 1.15)), f.name);
   for (const f of F) A.match(f.src, /^[USLGE]$/, f.name);
+});
+
+const E = (id, day, o = {}) => Object.assign({ id, day, meal: 'm' + day, ts: 1, fid: 'brown-rice', name: 'Brown rice', unit: 'g', k: 1.12, p: .023, qty: 100, expr: '' }, o);
+const own = (id, name, k, p = .1, unit = 'g') => ({ id, name, unit, k, p, words: '', cat: 'Mine', est: false });
+t('merge adds only what is new and is safe to repeat', () => {
+  const a = st({ entries: [E('1', '2026-12-26')], custom: [own('my-a', 'Lola adobo', 2)] });
+  const b = C.load(st({ entries: [E('1', '2026-12-26', { qty: 999 }), E('2', '2026-12-26'), E('3', '2026-12-20', { ts: 0, fid: 'my-b' })], custom: [own('my-b', 'Lola Adobo', 2), own('my-c', 'New dish', 3)], saved: [{ id: 's1', name: 'Lunch', items: [E('x', '2026-12-20', { fid: 'my-b' })] }] }));
+  const before = JSON.stringify(a), one = C.merge(a, b, F, true);
+  A.equal(JSON.stringify(a), before);
+  A.deepEqual([one.r.foods, one.r.foodsSame, one.r.meals, one.r.entries, one.r.entriesSame, one.r.days, one.r.differ.length], [1, 1, 1, 2, 1, 1, 0]);
+  A.equal(one.state.entries.find(e => e.id === '1').qty, 100);
+  A.equal(one.state.entries.find(e => e.id === '3').fid, 'my-a'); A.equal(one.state.saved[0].items[0].fid, 'my-a');
+  const two = C.merge(one.state, b, F, true);
+  A.deepEqual(two.state, one.state); A.deepEqual([two.r.foods, two.r.meals, two.r.entries], [0, 0, 0]);
+});
+t('merge keeps my values, targets and clears, and lists differences', () => {
+  const a = st({ custom: [own('my-a', 'Lola adobo', 2)], clears: { k: [{ day: '2026-12-01', on: '2026-12-01', was: 5 }], p: [] } }); C.setTarget(a, '2026-12-01', 2000, null);
+  const b = st({ custom: [own('z', 'lola adobo', 2.5), own('y', 'Tilapia, air fried', 9)], edits: { 'brown-rice': { name: 'Brown rice', unit: 'g', k: 1.3, p: .02, est: false } }, entries: [E('9', '2026-12-10', { qty: 2000 })] }); C.setTarget(b, '2026-01-01', 1500, 90);
+  const foods = C.merge(a, b, F, false); A.equal(foods.state.entries.length, 0);
+  const m = C.merge(a, b, F, true);
+  A.deepEqual(m.state.targets, a.targets); A.deepEqual(m.state.clears, a.clears); A.deepEqual(m.state.settings, a.settings); A.deepEqual(m.state.edits, {});
+  A.deepEqual(m.r.differ.map(d => d.name), ['Lola adobo', 'Tilapia, air fried', 'Brown rice']);
+  A.equal(m.state.custom.length, 1); A.equal(C.balance(m.state, '2026-12-28', 'k'), 240);
+});
+t('same meal name with other items is added under a new name', () => {
+  const a = st({ saved: [{ id: 'a', name: 'Lunch', items: [E('1', '2026-12-20')] }] }), b = st({ saved: [{ id: 'b', name: 'Lunch', items: [E('1', '2026-12-20', { qty: 5 })] }] });
+  A.deepEqual(C.merge(a, b, F, false).state.saved.map(m => m.name), ['Lunch', 'Lunch (2)']);
+});
+t('foods-only file holds nothing personal', () => {
+  const s = st({ entries: [E('1', '2026-12-20')], custom: [own('my-a', 'Dish', 2)], body: { sex: 'm', age: 40, cm: 170, kg: 70, act: 1.2 } }); C.setTarget(s, '2026-12-01', 2000, 125);
+  const f = C.foodsFile(s); A.deepEqual(Object.keys(f).sort(), ['custom', 'edits', 'saved', 'v']);
+  const l = C.load(JSON.stringify(f)); A.equal(l.foodsOnly, true); A.equal(l.entries.length, 0); A.equal(l.custom.length, 1);
+});
+t('hostile file is cleaned', () => {
+  const x = '"><img src=x onerror=alert(1)>', l = C.load(JSON.stringify(st({ entries: [E(x, '2026-12-20', { meal: x, unit: x, fid: x, expr: x, bone: x }), E('n', '2026-12-20', { k: 'x' })], custom: [own(x, 'A', 1, .1, x)], saved: [{ id: x, name: 'M', items: [E('q', '2026-12-20', { unit: x })] }], targets: [{ from: '2026-01-01', k: x, p: 5 }], settings: { theme: x, limitK: x, reset: x } })));
+  A.equal(l.entries.length, 1); A.equal(l.entries[0].expr, ''); A.equal(l.targets[0].k, null); A.equal(l.settings.limitK, 300); A.equal(l.settings.theme, 'auto');
+  A.doesNotMatch(JSON.stringify([l.entries, l.custom, l.saved]), /[<>]/);
 });

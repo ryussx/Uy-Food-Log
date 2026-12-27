@@ -60,7 +60,7 @@ label.f{display:block;font-size:14px;color:var(--dim);margin:12px 0 0}label.f>in
 .bars{display:flex;align-items:flex-end;gap:5px;height:110px;margin:10px 0 4px;border-bottom:1px solid var(--ink)}
 .bars button{flex:1;height:100%;display:flex;align-items:flex-end}.bars i{display:block;width:100%;background:var(--go);border-radius:3px 3px 0 0;min-height:2px}.bars i.none{background:var(--line)}
 .set{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 0;border-top:1px solid var(--line)}.set:first-child{border:0}
-.set input:not([type=checkbox]),.set select{width:130px;flex:none;padding:9px}
+.set input:not([type=checkbox]),.set select{width:130px;flex:none;padding:9px}.set select{width:170px}
 #toast{position:fixed;left:14px;right:14px;top:calc(var(--top) + 10px);z-index:50;background:var(--ink);color:var(--bg);border-radius:10px;padding:13px 16px;display:none;justify-content:space-between;gap:14px;align-items:center}
 #toast button{font-weight:700;text-decoration:underline}
 #toast.on{display:flex}

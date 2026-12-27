@@ -177,22 +177,95 @@ C.fresh = () => ({
   settings: { reset: '00:00', carryK: true, carryP: true, limitK: 300, limitP: 0, theme: 'auto' }
 });
 const isN = x => typeof x === 'number' && isFinite(x) && x >= 0;
+// Files can come from other people, so every field is checked before it is used.
+const cid = x => String(x == null ? '' : x).replace(/[^\w-]/g, '').slice(0, 60);
+const txt = (x, n = 120) => String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+const unit = x => txt(x, 12).replace(/[^\p{L}\p{N} ]/gu, '') || 'g';
+const cleanItem = i => {
+  const o = { fid: cid(i.fid) || 'quick', name: txt(i.name) || 'Item', unit: unit(i.unit), k: i.k, p: i.p, qty: i.qty };
+  if (typeof i.expr === 'string') o.expr = /^[\d.+*/-]*$/.test(i.expr) ? i.expr.slice(0, 60) : '';
+  for (const f of ['bone', 'uneaten']) if (isN(i[f])) o[f] = i[f];
+  return o;
+};
+const okItem = i => i && typeof i === 'object' && isN(i.k) && isN(i.p) && isN(i.qty) && typeof i.name === 'string';
+const cleanFood = f => ({ id: cid(f.id), name: txt(f.name), unit: unit(f.unit), k: f.k, p: f.p, words: txt(f.words), cat: 'Mine', est: !!f.est });
+const okFood = f => f && typeof f === 'object' && typeof f.name === 'string' && txt(f.name) && isN(f.k) && isN(f.p);
+C.FOODS_V = 'foods-1';
 // Returns a clean state, or throws if the file is not one of ours.
 C.load = raw => {
   const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  if (!o || o.v !== 1 || !Array.isArray(o.entries)) throw new Error('not a UY Food Log backup');
-  const f = C.fresh(), arr = x => Array.isArray(x) ? x.filter(y => y != null) : [];
-  const s = Object.assign({}, f, o);
-  s.settings = Object.assign({}, f.settings, o.settings);
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.settings.reset)) s.settings.reset = '00:00';
-  s.entries = o.entries.filter(e => e && C.isKey(e.day) && isN(e.qty) && isN(e.k) && isN(e.p) && typeof e.name === 'string');
-  for (const k of ['meals', 'custom', 'hidden', 'favs', 'saved', 'targets']) s[k] = arr(o[k]);
-  s.custom = s.custom.filter(x => x.id && typeof x.name === 'string' && isN(x.k) && isN(x.p));
-  s.targets = s.targets.filter(t => C.isKey(t.from));
-  s.edits = o.edits && typeof o.edits === 'object' ? o.edits : {};
-  s.clears = { k: arr(o.clears && o.clears.k), p: arr(o.clears && o.clears.p) };
-  if (!C.isKey(s.manualDay)) s.manualDay = null;
+  const foodsOnly = !!o && o.v === C.FOODS_V;
+  if (!o || !(foodsOnly || (o.v === 1 && Array.isArray(o.entries)))) throw new Error('not a UY Food Log backup');
+  const s = C.fresh(), arr = x => Array.isArray(x) ? x.filter(y => y != null) : [];
+  s.custom = arr(o.custom).filter(f => okFood(f) && cid(f.id)).map(cleanFood);
+  s.edits = {};
+  for (const [id, f] of Object.entries(o.edits && typeof o.edits === 'object' ? o.edits : {})) if (okFood(f) && cid(id) === id && id !== '__proto__') s.edits[id] = { name: txt(f.name), unit: unit(f.unit), k: f.k, p: f.p, est: !!f.est };
+  s.saved = arr(o.saved).filter(m => typeof m === 'object' && cid(m.id)).map(m => ({ id: cid(m.id), name: txt(m.name) || 'Meal', items: arr(m.items).filter(okItem).map(cleanItem) })).filter(m => m.items.length);
+  if (foodsOnly) return Object.assign(s, { foodsOnly: true });
+  s.entries = o.entries.filter(e => okItem(e) && C.isKey(e.day)).map(e => {
+    const c = Object.assign({ id: cid(e.id), day: e.day, meal: cid(e.meal), ts: isN(e.ts) ? e.ts : 0 }, cleanItem(e));
+    if (!c.id) c.id = 'x-' + [c.day, c.ts, c.fid, c.qty, c.k].join('-').replace(/[^\w-]/g, '_');
+    if (!c.meal) c.meal = 'x-' + c.day;
+    return c;
+  });
+  s.favs = arr(o.favs).map(cid); s.hidden = arr(o.hidden).map(cid);
+  s.targets = arr(o.targets).filter(t => C.isKey(t.from)).map(t => ({ from: t.from, k: isN(t.k) && t.k ? t.k : null, p: isN(t.p) && t.p ? t.p : null })).sort((a, b) => a.from < b.from ? -1 : 1);
+  for (const w of ['k', 'p']) s.clears[w] = arr(o.clears && o.clears[w]).filter(c => C.isKey(c.day)).map(c => ({ day: c.day, on: C.isKey(c.on) ? c.on : c.day, was: Number.isFinite(c.was) ? c.was : 0 }));
+  s.manualDay = C.isKey(o.manualDay) ? o.manualDay : null;
+  if (o.openMeal) s.openMeal = cid(o.openMeal);
+  if (isN(o.savedAt)) s.savedAt = o.savedAt;
+  const b = o.body; if (b && [b.age, b.cm, b.kg, b.act].every(isN)) s.body = { sex: b.sex === 'f' ? 'f' : 'm', age: b.age, cm: b.cm, kg: b.kg, act: b.act };
+  const t = o.settings || {}, u = s.settings;
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(t.reset)) u.reset = t.reset;
+  for (const k of ['carryK', 'carryP']) if (typeof t[k] === 'boolean') u[k] = t[k];
+  for (const k of ['limitK', 'limitP']) if (isN(t[k])) u[k] = t[k];
+  if (['auto', 'light', 'dark'].includes(t.theme)) u.theme = t.theme;
   return s;
+};
+// A file holding foods and saved meals only: no log, targets or body details.
+C.foodsFile = s => ({ v: C.FOODS_V, custom: s.custom, edits: s.edits, saved: s.saved });
+
+/* ---------- merging ---------- */
+// Adds what `inc` has and `mine` lacks. Nothing in `mine` is changed or removed.
+C.merge = (mine, inc, base, withLog) => {
+  const s = JSON.parse(JSON.stringify(mine));
+  const r = { foods: 0, foodsSame: 0, differ: [], meals: 0, mealsSame: 0, entries: 0, entriesSame: 0, days: 0 };
+  const same = (a, b) => Math.abs(a.k - b.k) < 1e-3 && Math.abs(a.p - b.p) < 1e-3 && a.unit === b.unit;
+  const now = () => base.concat(s.custom).map(f => Object.assign({}, f, s.edits[f.id]));
+  const map = {};
+  const differ = (m, t) => r.differ.push({ name: m.name, mine: { k: m.k, p: m.p, unit: m.unit }, theirs: { k: t.k, p: t.p, unit: t.unit } });
+  for (const f of inc.custom) {
+    const t = Object.assign({}, f, inc.edits[f.id]), all = now();
+    const m = all.find(x => x.id === f.id) || all.find(x => C.plain(x.name) === C.plain(t.name));
+    if (!m) { s.custom.push(f); r.foods++; continue; }
+    if (m.unit === t.unit) map[f.id] = m.id;
+    if (same(m, t)) r.foodsSame++; else differ(m, t);
+  }
+  const customIds = new Set(inc.custom.map(f => f.id));
+  for (const id of Object.keys(inc.edits)) {
+    if (customIds.has(id)) continue;
+    const m = now().find(x => x.id === id);
+    if (m && !same(m, inc.edits[id])) differ(m, inc.edits[id]);
+  }
+  const re = i => Object.assign({}, i, { fid: map[i.fid] || i.fid });
+  const sig = m => JSON.stringify(m.items.map(i => [C.plain(i.name), i.unit, i.qty]));
+  for (const m of inc.saved) {
+    const twin = s.saved.find(x => x.id === m.id) || s.saved.find(x => C.plain(x.name) === C.plain(m.name) && sig(x) === sig(m));
+    if (twin) { r.mealsSame++; continue; }
+    let name = m.name; for (let n = 2; s.saved.some(x => C.plain(x.name) === C.plain(name)); n++) name = m.name + ' (' + n + ')';
+    s.saved.push({ id: m.id, name, items: m.items.map(re) }); r.meals++;
+  }
+  if (withLog) {
+    const ids = new Set(s.entries.map(e => e.id)), had = new Set(s.entries.map(e => e.day)), added = new Set();
+    for (const e of inc.entries) {
+      if (ids.has(e.id)) { r.entriesSame++; continue; }
+      ids.add(e.id); s.entries.push(re(e)); r.entries++;
+      if (!had.has(e.day)) added.add(e.day);
+    }
+    r.days = added.size;
+    if (r.entries) s.entries.sort((a, b) => a.ts - b.ts);
+  }
+  return { state: s, r };
 };
 root.C = C;
 if (typeof module !== 'undefined') module.exports = C;
