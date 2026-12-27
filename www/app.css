@@ -32,7 +32,7 @@ main{flex:1;overflow-y:auto;padding:calc(var(--top) + 10px) 14px 16px;overscroll
 .tape{background:var(--tape);margin-bottom:14px;padding:4px 14px 10px;border-radius:12px 12px 0 0;
 -webkit-mask:linear-gradient(#000 0 0) top/100% calc(100% - 7px) no-repeat,conic-gradient(from -45deg at 50% 100%,#0000,#000 1deg 89deg,#0000 90deg) bottom/14px 7px repeat-x;mask:linear-gradient(#000 0 0) top/100% calc(100% - 7px) no-repeat,conic-gradient(from 135deg at 50% 0,#0000,#000 1deg 89deg,#0000 90deg) bottom/14px 7px repeat-x}
 .tape header{display:flex;justify-content:space-between;align-items:center;padding:9px 0;font-weight:700}
-.line{display:flex;gap:12px;width:100%;text-align:left;padding:10px 0;border-top:1px dashed var(--line);align-items:baseline}
+.lrow{display:flex;align-items:center;border-top:1px dashed var(--line);margin-right:-10px}.line{display:flex;gap:12px;flex:1;min-width:0;text-align:left;padding:10px 0;align-items:baseline}.x{flex:none;width:44px;height:48px;color:var(--dim);font-size:15px}
 .line .k{font-size:17px;font-weight:600}
 .sum{border-top:2px solid var(--ink);padding:9px 0 4px;display:flex;justify-content:space-between;font-weight:700}
 .acts{display:flex;gap:8px;flex-wrap:wrap;padding:8px 0 10px}

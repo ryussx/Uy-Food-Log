@@ -139,13 +139,13 @@ function renderDay() {
     const es = list.filter(e => e.meal === id), m = C.sum(es), openM = S.openMeal === id && isCur;
     run += m.k;
     h += `<section class="tape"><header><span>Meal ${i + 1}</span><span class="n small dim">${N(m.p)}g protein</span></header>` +
-      es.map(e => `<button class="line" data-a="edit" data-v="${e.id}"><span class="grow">${esc(e.name)}<br><span class="n small dim">${esc(e.fid === 'quick' ? 'quick add' : C.amount(e))} · ${N(C.prot(e))}g protein</span> ${entryTag(e)}</span><span class="n k">${N(C.kcal(e))}</span></button>`).join('') +
+      es.map(e => `<div class="lrow"><button class="line" data-a="edit" data-v="${e.id}"><span class="grow">${esc(e.name)}<br><span class="n small dim">${esc(e.fid === 'quick' ? 'quick add' : C.amount(e))} · ${N(C.prot(e))}g protein</span> ${entryTag(e)}</span><span class="n k">${N(C.kcal(e))}</span></button><button class="x" data-a="delentry" data-v="${e.id}" aria-label="Delete ${esc(e.name)}">✕</button></div>`).join('') +
       `<div class="sum n"><span>${i ? 'Running total' : 'Total'}</span><span>${N(run)}</span></div>
-      <div class="acts"><button class="btn ${openM ? 'go' : ''}" data-a="finish" data-v="${id}">${openM ? 'Finish meal' : 'Leftovers'}</button><button class="btn" data-a="savemeal" data-v="${id}">Save as meal</button></div></section>`;
+      <div class="acts"><button class="btn ${openM ? 'go' : ''}" data-a="finish" data-v="${id}">${openM ? 'Finish meal' : 'Leftovers'}</button><button class="btn" data-a="savemeal" data-v="${id}">Save as meal</button><button class="btn bad" data-a="delmeal" data-v="${id}">Delete meal</button></div></section>`;
   });
   if (!list.length) h += `<p class="dim" style="text-align:center;padding:26px 20px">Nothing logged ${isCur ? 'yet. Tap Add food, pick what you ate, and enter the grams.' : 'on this day. It is skipped in your running balance.'}</p>`;
   h += `<div class="acts">`;
-  if (list.length) h += `<button class="btn" data-a="copy">Copy as tape</button>`;
+  if (list.length) h += `<button class="btn" data-a="copy">Copy as tape</button><button class="btn bad" data-a="delday">Clear this day</button>`;
   if (isCur && S.manualDay) h += `<button class="btn" data-a="undoday">Undo day start</button>`;
   else if (isCur) h += `<button class="btn" data-a="nextday">Start next day</button>`;
   return h + `</div>`;
@@ -350,6 +350,19 @@ function finish(id) {
   };
 }
 
+/* ---------- deleting ---------- */
+const count = l => `${l.length} item${l.length === 1 ? '' : 's'} (${N(C.sum(l).k, 0)} cal)`;
+const dayPhrase = d => d === cur ? 'today' : longDay(d);
+// Removes the matching log entries; Undo puts them back where they were.
+function remove(match, msg) {
+  const gone = S.entries.map((e, i) => [i, e]).filter(x => match(x[1])), openM = S.openMeal;
+  if (!gone.length) return;
+  S.entries = S.entries.filter(e => !match(e));
+  if (openM && !S.entries.some(e => e.meal === openM)) S.openMeal = null;
+  save(); render();
+  toast(msg, 'Undo', () => { gone.forEach(([i, e]) => S.entries.splice(i, 0, e)); S.openMeal = openM; save(); render(); });
+}
+
 /* ---------- saved meals ---------- */
 function saveMeal(id) {
   const items = S.entries.filter(e => e.meal === id).map(e => ({ fid: e.fid, name: e.name, unit: e.unit, k: e.k, p: e.p, qty: C.net(e), ...(e.src ? { src: e.src } : {}) })).filter(i => i.qty > 0);
@@ -527,7 +540,10 @@ const act = {
   food: v => openPad(food(v)), key, addit: addIt,
   lastqty: v => { pad.ex = v; pad.fresh = false; addIt(); },
   edit: v => { const e = S.entries.find(x => x.id === v); if (e.fid === 'quick') return quick(e); openPad({ id: e.fid, name: e.name, unit: e.unit, k: e.k, p: e.p }, e); },
-  del: () => { const e = pad.e, i = S.entries.indexOf(e); S.entries.splice(i, 1); save(); close(); render(); toast('Deleted.', 'Undo', () => { S.entries.splice(i, 0, e); save(); render(); }); },
+  delentry: v => remove(e => e.id === v, 'Deleted.'),
+  del: () => { const id = pad.e.id; close(); act.delentry(id); },
+  delmeal: v => { const l = S.entries.filter(e => e.meal === v && e.day === view); ask('Delete this meal?', `${count(l)} will be removed from ${dayPhrase(view)}.`, 'Delete meal', () => remove(e => e.meal === v && e.day === view, 'Meal deleted.'), true); },
+  delday: () => { const d = view, l = dayList(d); ask(d === cur ? 'Clear everything logged today?' : 'Clear this whole day?', `${count(l)} will be removed from ${dayPhrase(d)}.` + (d === cur ? '' : ' A day with nothing logged is skipped in your running balance.'), 'Clear day', () => remove(e => e.day === d, 'Day cleared.'), true); },
   moveday: () => { const e = pad.e, d = open(`<h1>Move to another day</h1><input type="date" id="md" max="${cur}" value="${e.day}" style="margin:12px 0"><button class="big" id="mg">Move</button>`); $('#mg', d).onclick = () => { const v = val('md'); if (!C.isKey(v) || v > cur) return toast('Pick today or an earlier day.'); if (v !== e.day) { const l = S.entries.filter(x => x.day === v).pop(); e.meal = l ? l.meal : uid(); e.day = v; } save(); closeAll(); render(); toast('Moved to ' + dayName(v) + '.'); }; },
   finish, savemeal: saveMeal, logmeal: logMeal,
   copy: () => copyText(C.tape(dayList(view))),
