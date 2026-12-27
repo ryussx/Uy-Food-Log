@@ -11,6 +11,7 @@ Every push to `main` builds a new APK and replaces the file at that link. Instal
 - `www/foods.js`: the main food list, one line per food with its source.
 - `www/db-fnri.js`: Philippine Food Composition Tables (DOST-FNRI), from [nedpals/fct-fnri-api](https://github.com/nedpals/fct-fnri-api). Calories are 4 x protein + 9 x fat + 4 x carbohydrate.
 - `www/db-usda.js`: USDA National Nutrient Database, SR Legacy, with shortened names.
+- `www/measures.js`: pieces, cups and slices for logging without a scale, with where each weight comes from.
 - `www/core.js`: day reset, leftovers, carryover, targets and search.
 - `www/app.js`, `www/app.css`: the screens.
 - `test/core.test.js`: run with `npm test`.

@@ -157,9 +157,15 @@ const find = (foods, q, usage, now, typos) => {
 
 /* ---------- text ---------- */
 C.num = (n, d = 1) => (Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d).toLocaleString('en-US', { maximumFractionDigits: d });
+C.same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+C.count = (n, l) => /^[\d½¼]/.test(l) ? (n === 1 ? l : C.num(n, 2) + ' × ' + l) : C.num(n, 2) + ' ' + l;
 C.amount = e => {
   const u = e.unit === 'g' ? 'g' : ' ' + e.unit + (e.unit === 'pc' ? 's' : '');
   const x = n => C.num(n, 2) + (e.unit === 'g' ? 'g' : '');
+  if (e.m) {
+    const l = C.left(e), z = (e.unit === 'g' ? 'g' : ' ' + e.unit), parts = [e.bone ? '- ' + x(e.bone) + ' bones' : '', e.uneaten ? '- ' + x(e.uneaten) + ' uneaten' : ''].filter(Boolean).join(' ');
+    return C.count(e.m.n, e.m.l) + ' ≈ ' + C.num(e.qty, 1) + z + (l ? ' ' + parts + ' = ' + C.num(C.net(e), 1) + z : '');
+  }
   const ex = String(e.expr || '').replace(/\*/g, '×').replace(/([-+×/])/g, ' $1 ');
   const hasMath = /[-+×/]/.test(ex);
   const l = C.left(e);
@@ -175,7 +181,7 @@ C.tape = list => list.map(e => '+' + C.r1(C.kcal(e)) + ' - ' + (e.fid === 'quick
 
 /* ---------- saved data ---------- */
 C.fresh = () => ({
-  v: 1, entries: [], meals: [], custom: [], edits: {}, hidden: [], favs: [], saved: [], targets: [], clears: { k: [], p: [] },
+  v: 1, entries: [], meals: [], custom: [], edits: {}, sizes: {}, hidden: [], favs: [], saved: [], targets: [], clears: { k: [], p: [] },
   manualDay: null, body: null,
   settings: { reset: '00:00', carryK: true, carryP: true, limitK: 300, limitP: 0, theme: 'auto' }
 });
@@ -184,11 +190,13 @@ const isN = x => typeof x === 'number' && isFinite(x) && x >= 0;
 const cid = x => String(x == null ? '' : x).replace(/[^\w-]/g, '').slice(0, 60);
 const txt = (x, n = 120) => String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const unit = x => txt(x, 12).replace(/[^\p{L}\p{N} ]/gu, '') || 'g';
+const cleanSize = z => z && typeof z === 'object' && txt(z.l) && isN(z.g) && z.g > 0 && z.g <= 5000 ? Object.assign({ l: txt(z.l, 40), g: z.g }, /^[A-Z]$/.test(z.s) ? { s: z.s } : {}) : null;
 const cleanItem = i => {
   const o = { fid: cid(i.fid) || 'quick', name: txt(i.name) || 'Item', unit: unit(i.unit), k: i.k, p: i.p, qty: i.qty };
   if (typeof i.expr === 'string') o.expr = /^[\d.+*/-]*$/.test(i.expr) ? i.expr.slice(0, 60) : '';
   for (const f of ['bone', 'uneaten']) if (isN(i[f])) o[f] = i[f];
   if (/^[A-Z]$/.test(i.src)) o.src = i.src;
+  const m = cleanSize(i.m); if (m && isN(i.m.n) && i.m.n > 0) o.m = Object.assign(m, { n: i.m.n });
   return o;
 };
 const okItem = i => i && typeof i === 'object' && isN(i.k) && isN(i.p) && isN(i.qty) && typeof i.name === 'string';
@@ -209,6 +217,7 @@ C.load = raw => {
   s.edits = {};
   for (const [id, f] of Object.entries(o.edits && typeof o.edits === 'object' ? o.edits : {})) if (okFood(f) && cid(id) === id && id !== '__proto__') s.edits[id] = { name: txt(f.name), unit: unit(f.unit), k: f.k, p: f.p, est: !!f.est };
   s.saved = arr(o.saved).filter(m => typeof m === 'object' && cid(m.id)).map(m => ({ id: cid(m.id), name: txt(m.name) || 'Meal', items: arr(m.items).filter(okItem).map(cleanItem) })).filter(m => m.items.length);
+  if (o.sizes && typeof o.sizes === 'object') for (const [id, l] of Object.entries(o.sizes)) { const z = arr(l).map(cleanSize).filter(Boolean); if (cid(id) === id && id !== '__proto__' && z.length) s.sizes[id] = z; }
   if (foodsOnly) return Object.assign(s, { foodsOnly: true });
   s.entries = o.entries.filter(e => okItem(e) && C.isKey(e.day)).map(e => {
     const c = Object.assign({ id: cid(e.id), day: e.day, meal: cid(e.meal), ts: isN(e.ts) ? e.ts : 0 }, cleanItem(e));
@@ -231,7 +240,7 @@ C.load = raw => {
   return s;
 };
 // A file holding foods and saved meals only: no log, targets or body details.
-C.foodsFile = s => ({ v: C.FOODS_V, custom: s.custom, edits: s.edits, saved: s.saved });
+C.foodsFile = s => ({ v: C.FOODS_V, custom: s.custom, edits: s.edits, sizes: s.sizes || {}, saved: s.saved });
 
 /* ---------- merging ---------- */
 // Adds what `inc` has and `mine` lacks. Nothing in `mine` is changed or removed.
@@ -255,6 +264,10 @@ C.merge = (mine, inc, base, withLog) => {
     const m = now().find(x => x.id === id);
     if (m && !same(m, inc.edits[id])) differ(m, inc.edits[id]);
   }
+  for (const [id, l] of Object.entries(inc.sizes || {})) {
+    const to = map[id] || id, have = (s.sizes = s.sizes || {})[to] || [], add = l.filter(z => !have.some(y => C.same(y.l, z.l)));
+    if (add.length) s.sizes[to] = have.concat(add);
+  }
   const re = i => Object.assign({}, i, { fid: map[i.fid] || i.fid });
   const sig = m => JSON.stringify(m.items.map(i => [C.plain(i.name), i.unit, i.qty]));
   for (const m of inc.saved) {
@@ -276,7 +289,7 @@ C.merge = (mine, inc, base, withLog) => {
   return { state: s, r };
 };
 /* ---------- databases ---------- */
-C.db = (text, prefix, src) => text.split('\n').map(l => { const [id, name, k, p] = l.split('|'); return { id: prefix + id, name, k: +k, p: +p, unit: 'g', words: '', cat: src === 'P' ? 'FNRI' : 'USDA', src, est: false }; });
+C.db = (text, prefix, src) => text.split('\n').map(l => { const [id, name, k, p, m] = l.split('|'); return { id: prefix + id, name, ...(m ? { m } : {}), k: +k, p: +p, unit: 'g', words: '', cat: src === 'P' ? 'FNRI' : 'USDA', src, est: false }; });
 // Reads an Open Food Facts answer (either search service, or one product) into foods per gram.
 C.off = d => {
   const list = d && (d.products || d.hits || (d.product ? [d.product] : [])), out = [], seen = new Set();

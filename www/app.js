@@ -54,7 +54,7 @@ function foods(all) {
 const food = id => foods(true).find(f => f.id === id) || (isDb(id) ? db().by.get(id) : undefined);
 function usage() {
   const u = {};
-  for (const e of S.entries) { const x = u[e.fid] = u[e.fid] || { n: 0, last: 0, qty: 0 }; x.n++; if (e.ts >= x.last) { x.last = e.ts; x.qty = e.qty; } }
+  for (const e of S.entries) { const x = u[e.fid] = u[e.fid] || { n: 0, last: 0, qty: 0 }; x.n++; if (e.ts >= x.last) { x.last = e.ts; x.qty = e.qty; x.m = e.m; } }
   return u;
 }
 const per = f => f.unit === 'g' ? 'g' : f.unit;
@@ -212,7 +212,7 @@ function renderSettings() {
   <p class="small dim" style="margin:6px 0 0">The balance never clears by itself. It counts finished days with food logged, and needs a target. Today's calorie target won't be pushed below ${N(C.FLOOR)}; any extra stays in the balance.</p></div>
   <h2>Day reset</h2><div class="card"><label class="set"><span>New day starts at<br><span class="small dim">3:00 AM keeps late-night food on the same day</span></span><input type="time" data-s="reset" value="${s.reset}"></label></div>
   <h2>Look</h2><div class="card"><label class="set"><span>Theme</span><select data-s="theme">${[['auto', 'Phone setting'], ['light', 'Light'], ['dark', 'Dark']].map(o => `<option value="${o[0]}" ${o[0] === s.theme ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label></div>
-  <h2>Food data</h2><div class="card small"><p style="margin-top:0"><b>FNRI:</b> Philippine Food Composition Tables, DOST-FNRI, copied from github.com/nedpals/fct-fnri-api. Calories are worked out from protein, fat and carbohydrate.</p><p><b>USDA:</b> National Nutrient Database, SR Legacy.</p><p><b>Open Food Facts:</b> online search only, Open Database License.</p><p style="margin-bottom:0"><b>Web listing:</b> figures found online, not from the restaurant itself. <b>Estimate:</b> a typical value for that food.</p></div>
+  <h2>Food data</h2><div class="card small"><p style="margin-top:0"><b>FNRI:</b> Philippine Food Composition Tables, DOST-FNRI, copied from github.com/nedpals/fct-fnri-api. Calories are worked out from protein, fat and carbohydrate.</p><p><b>USDA:</b> National Nutrient Database, SR Legacy.</p><p><b>Open Food Facts:</b> online search only, Open Database License.</p><p style="margin-bottom:0"><b>Sizes:</b> cups, slices and pieces use FNRI household measures, Philippine egg grades, USDA weights, your old logs or a typical size. The amount screen shows which.</p><p style="margin-bottom:0"><b>Web listing:</b> figures found online, not from the restaurant itself. <b>Estimate:</b> a typical value for that food.</p></div>
   <h2>Backup</h2><div class="card"><p style="margin-top:0">Your log is saved only on this phone. Export a copy now and then, and before uninstalling.</p><div class="row"><button class="btn go grow" data-a="export">Export backup</button><label class="btn grow" style="text-align:center">Import file<input type="file" id="imp" accept=".json,application/json,text/plain,application/octet-stream"></label></div><div class="set" style="margin-top:12px"><span>Share only my foods and saved meals<br><span class="small dim">Leaves out your log, targets and body details</span></span><button class="btn" data-a="sharefoods">Share foods</button></div></div>`;
 }
 function render() {
@@ -257,25 +257,66 @@ function pickList() {
   $('#pdone').innerHTML = es.length ? `<div class="done"><span class="grow n"><b>${es.length} added</b><br>${N(t.k, 0)} cal, ${N(t.p, 0)}g protein</span><button class="btn go" style="background:var(--go);color:var(--goink);padding:13px 24px" data-a="close">Done</button></div>` : '';
 }
 let pad = null;
+// Sizes the user set come first and replace a standard size of the same name.
+function sizes(f) {
+  const own = (S.sizes[f.id] || []).map(z => ({ l: z.l, g: z.g, s: 'Y' })), std = sizesFor(Object.assign({ cat: '' }, FOODS.find(x => x.id === f.id), isDb(f.id) ? db().by.get(f.id) : 0, { id: f.id, name: f.name, unit: f.unit }));
+  const cup = own.find(o => C.same(o.l, 'cup'));
+  if (cup) std.forEach(z => { if (z.l === '½ cup') { z.g = C.r1(cup.g / 2); z.s = 'Y'; } });
+  return own.concat(std.filter(z => !own.some(o => C.same(o.l, z.l))));
+}
+const unitOf = f => f.unit === 'g' ? 'g' : ' ' + f.unit;
 function openPad(f, e) {
   const u = usage()[f.id];
-  pad = { f, e, ex: e ? String(e.expr || e.qty) : '', fresh: !!e };
+  pad = { f, e, m: e && e.m ? { l: e.m.l, g: e.m.g, s: e.m.s } : null, ex: e ? String(e.m ? e.m.n : e.expr || e.qty) : '', fresh: !!e };
   const k = (t, c = '') => `<button data-a="key" data-v="${t}" class="${c}" aria-label="${{ '-': 'minus', '+': 'plus', '*': 'times', '<': 'delete' }[t] || t}">${{ '-': '−', '*': '×', '<': '⌫' }[t] || t}</button>`;
   open(`<div class="row sp"><h1 class="grow">${esc(f.name)}</h1><button class="link" data-a="close">Cancel</button></div>
   <div class="n small dim">${rate(f)} ${e ? entryTag(e) : tag(f)}</div>
+  ${/^(g|ml)$/.test(f.unit) ? '<div class="chips" id="sz" style="margin:0 -16px"></div>' : ''}
   <div class="screen"><div class="n ex" id="ex"></div><div class="n" id="out"></div></div>
-  ${!e && u ? `<button class="btn n" data-a="lastqty" data-v="${u.qty}" style="margin-bottom:10px">Same as last time: ${N(u.qty, 2)}${f.unit === 'g' ? 'g' : ' ' + f.unit}</button>` : ''}
+  ${!e && u ? `<button class="btn n" data-a="lastqty" style="margin-bottom:10px">Same as last time: ${esc(u.m ? C.count(u.m.n, u.m.l) : N(u.qty, 2) + unitOf(f))}</button>` : ''}
   <div class="pad">${k('7') + k('8') + k('9') + k('<', 'op') + k('4') + k('5') + k('6') + k('-', 'op') + k('1') + k('2') + k('3') + k('+', 'op') + k('.') + k('0') + k('00') + k('*', 'op')}</div>
   <button class="big" id="ok" data-a="addit" style="margin-top:10px">${e ? 'Save' : 'Add'}</button>
   ${e ? `<div class="acts" style="margin-bottom:0"><button class="btn" data-a="finish" data-v="${e.meal}">Leftovers</button><button class="btn" data-a="moveday">Move to another day</button><button class="btn bad" data-a="del">Delete</button></div>` : ''}`);
-  drawPad();
+  drawSizes(); drawPad();
 }
+function drawSizes() {
+  const el = $('#sz'); if (!el) return;
+  const l = sizes(pad.f), m = pad.m; if (m && !l.some(z => z.l === m.l)) l.unshift(m);
+  pad.sizes = l;
+  el.innerHTML = `<button class="chip ${m ? '' : 'on'}" data-a="size" data-v="">${pad.f.unit === 'g' ? 'grams' : 'ml'}</button>` + l.map((z, i) => `<button class="chip ${m && z.l === m.l ? 'on' : ''}" data-a="size" data-v="${i}">${esc(z.l)}</button>`).join('') + `<button class="chip" data-a="newsize">+ Size</button>`;
+  const on = $('.on', el); if (on) el.scrollLeft = Math.max(0, on.offsetLeft - 60);
+}
+function pickSize(v) {
+  const was = pad.m, q = C.calc(pad.ex);
+  if (v === '') { if (!was) return; pad.m = null; pad.ex = q > 0 ? String(C.r1(q * was.g)) : ''; }
+  else { pad.m = Object.assign({}, pad.sizes[+v]); if (!was || !(q > 0)) pad.ex = '1'; }
+  pad.fresh = true; drawSizes(); drawPad();
+}
+function sizeForm(z) {
+  const f = pad.f, u = f.unit, own = z && (S.sizes[f.id] || []).some(x => x.l === z.l);
+  const d = open(`<div class="row sp"><h1>${z ? 'Change size' : 'Add a size'}</h1><button class="link" data-a="close">Cancel</button></div><p class="small dim" style="margin:0">${esc(f.name)}. ${z ? 'Your size is used from now on. Food already logged stays the same.' : 'For example 1 sandok, or your own rice cup.'}</p>
+  <label class="f">Name<input id="zn" value="${z ? esc(z.l) : ''}" ${z ? 'readonly' : ''} placeholder="sandok" maxlength="40" autocomplete="off"></label><label class="f">One weighs (${u}, edible part only)<input id="zg" inputmode="decimal" value="${z ? z.g : ''}"></label>
+  <button class="big" id="zs" style="margin-top:16px">Save</button>${own ? '<div class="acts" style="margin-bottom:0"><button class="btn bad" id="zd">Remove my size</button></div>' : ''}`);
+  const put = l => { if (l.length) S.sizes[f.id] = l; else delete S.sizes[f.id]; save(); close(); };
+  $('#zs', d).onclick = () => {
+    const l = val('zn').replace(/^1\s+(?=\D)/, ''), g = numv('zg');
+    if (!l) return toast('Give the size a name.');
+    if (!(g > 0 && g <= 5000)) return toast('Enter the weight as a number.');
+    put([{ l, g }].concat((S.sizes[f.id] || []).filter(x => !C.same(x.l, l))));
+    if (!pad.m) pad.ex = '1';
+    pad.m = { l, g, s: 'Y' }; pad.fresh = true; drawSizes(); drawPad();
+  };
+  if (own) $('#zd', d).onclick = () => { put(S.sizes[f.id].filter(x => x.l !== z.l)); const std = sizes(f).find(x => x.l === z.l); if (std) pad.m = std; else { const q = C.calc(pad.ex); pad.m = null; pad.ex = q > 0 ? String(C.r1(q * z.g)) : ''; } pad.fresh = true; drawSizes(); drawPad(); };
+}
+// What the keypad currently means, in grams (or the food's own unit)
+const padQty = () => { const q = C.calc(pad.ex); return pad.m ? Math.round(q * pad.m.g * 10) / 10 : q; };
 function drawPad() {
-  const { f, e, ex } = pad, q = C.calc(ex), u = f.unit === 'g' ? 'g' : ' ' + f.unit, lost = e ? C.left(e) : 0;
-  $('#ex').textContent = (ex ? ex.replace(/\*/g, '×').replace(/([-+×])/g, ' $1 ') : '0') + u;
-  $('#ex').scrollLeft = 9999;
+  const { f, e, ex, m } = pad, q = padQty(), u = unitOf(f), lost = e ? C.left(e) : 0;
+  $('#ex').textContent = (ex ? ex.replace(/\*/g, '×').replace(/([-+×])/g, ' $1 ') : '0') + (m ? (/^[\d½¼]/.test(m.l) ? ' × ' : ' ') + m.l : u);
+  $('#ex').classList.toggle('long', !!m); $('#ex').scrollLeft = 9999;
   const ok = isFinite(q) && q > 0 && q > lost, net = q - lost;
-  $('#out').innerHTML = q < 0 ? '<span class="red">Amount is below zero</span>' : lost && q <= lost ? '<span class="red">Less than the leftovers entered</span>' : ok ? `${/[-+*]/.test(ex) || lost ? '= ' + N(net, 2) + u + (lost ? ' after leftovers' : '') + '<br>' : ''}<b>${N(net * f.k)} cal</b>, ${N(net * f.p)}g protein` : '<span class="dim">Enter the amount. For bones: 120 − 18.9</span>';
+  const each = m ? `<div class="small dim" style="font-family:Roboto,system-ui,sans-serif">1 ${esc(m.l)} ≈ ${N(m.g, 1)}${u} (${esc(SIZE_SRC[m.s] || 'your size')}) <button class="link" style="padding:6px 0 6px 6px;margin:0" data-a="editsize">Change</button></div>` : '';
+  $('#out').innerHTML = (q < 0 ? '<span class="red">Amount is below zero</span>' : lost && q <= lost ? '<span class="red">Less than the leftovers entered</span>' : ok ? `${m || /[-+*]/.test(ex) || lost ? (m ? '≈ ' : '= ') + N(net, m ? 1 : 2) + u + (lost ? ' after leftovers' : '') + '<br>' : ''}<b>${N(net * f.k)} cal</b>, ${N(net * f.p)}g protein` : `<span class="dim">${m ? 'Enter how many. Use 0.5 for half.' : 'Enter the amount. For bones: 120 − 18.9'}</span>`) + each;
   $('#ok').disabled = !ok;
 }
 function key(k) {
@@ -292,11 +333,12 @@ function key(k) {
   drawPad();
 }
 function addIt() {
-  const { f, e } = pad, ex = pad.ex.replace(/[-+*.]+$/, ''), qty = C.calc(ex);
+  const { f, e, m } = pad, ex = pad.ex.replace(/[-+*.]+$/, ''), n = C.calc(ex), qty = padQty();
   if (!(qty > 0)) return;
-  const expr = /[-+*]/.test(ex) ? ex : '';
-  if (e) { Object.assign(e, { qty, expr }); save(); close(); render(); return; }
-  addEntry({ fid: f.id, name: f.name, unit: f.unit, k: f.k, p: f.p, qty, expr, src: codeOf(f) });
+  const expr = !m && /[-+*]/.test(ex) ? ex : '', o = { qty, expr };
+  if (m) o.m = { l: m.l, g: m.g, ...(m.s ? { s: m.s } : {}), n };
+  if (e) { delete e.m; Object.assign(e, o); save(); close(); render(); return; }
+  addEntry(Object.assign({ fid: f.id, name: f.name, unit: f.unit, k: f.k, p: f.p, src: codeOf(f) }, o));
   save(); close(); render();
   if ($('#pq')) { pq = ''; $('#pq').value = ''; pickList(); $('#plist').scrollTop = 0; }
 }
@@ -320,7 +362,7 @@ function finish(id) {
   if (!es.length) { S.openMeal = null; save(); render(); return toast('Meal finished.'); }
   const d = open(`<h1>Leftovers</h1><p class="small dim" style="margin:0">Enter what you did not eat. Leave blank if you finished it.</p>
   ${grams.length > 1 ? `<div class="card" style="margin-top:12px"><b>Bones from several items on one plate?</b><p class="small dim" style="margin:2px 0 8px">Tick the items, enter the combined weight, and it is split by served weight.</p>${grams.map(e => `<label class="row" style="padding:7px 0"><input type="checkbox" class="sb" value="${e.id}"><span class="grow">${esc(e.name)}</span><span class="n small dim">${N(e.qty, 2)}g</span></label>`).join('')}<div class="row"><input id="sw" inputmode="decimal" placeholder="Total grams" aria-label="Combined weight in grams"><button class="btn go" id="ss">Split</button></div></div>` : ''}
-  ${es.map(e => `<div class="card lo" data-id="${e.id}" style="margin:12px 0 0"><div class="row sp"><b class="grow">${esc(e.name)}</b><span class="n small dim">${N(e.qty, 2)}${e.unit === 'g' ? 'g' : ' ' + e.unit} served</span></div><div class="left"><label class="f" style="margin:0">Bones, inedible<input class="b" inputmode="decimal" value="${e.bone || ''}"></label><label class="f" style="margin:0">Uneaten food<input class="u" inputmode="decimal" value="${e.uneaten || ''}"></label></div><div class="n small dim o" style="margin-top:7px"></div></div>`).join('')}
+  ${es.map(e => `<div class="card lo" data-id="${e.id}" style="margin:12px 0 0"><div class="row sp"><b class="grow">${esc(e.name)}</b><span class="n small dim">${e.m ? '≈ ' : ''}${N(e.qty, 2)}${e.unit === 'g' ? 'g' : ' ' + e.unit} served</span></div><div class="left"><label class="f" style="margin:0">Bones, inedible<input class="b" inputmode="decimal" value="${e.bone || ''}"></label><label class="f" style="margin:0">Uneaten food<input class="u" inputmode="decimal" value="${e.uneaten || ''}"></label></div><div class="n small dim o" style="margin-top:7px"></div></div>`).join('')}
   <button class="big" id="lsave" style="margin-top:14px">Save meal</button>`);
   const read = i => { const n = C.calc(i.value); return isFinite(n) && n >= 0 ? n : NaN; };
   const draw = () => {
@@ -365,20 +407,20 @@ function remove(match, msg) {
 
 /* ---------- saved meals ---------- */
 function saveMeal(id) {
-  const items = S.entries.filter(e => e.meal === id).map(e => ({ fid: e.fid, name: e.name, unit: e.unit, k: e.k, p: e.p, qty: C.net(e), ...(e.src ? { src: e.src } : {}) })).filter(i => i.qty > 0);
+  const items = S.entries.filter(e => e.meal === id).map(e => ({ fid: e.fid, name: e.name, unit: e.unit, k: e.k, p: e.p, qty: C.net(e), ...(e.src ? { src: e.src } : {}), ...(e.m && !C.left(e) ? { m: e.m } : {}) })).filter(i => i.qty > 0);
   const d = open(`<h1>Save as meal</h1><p class="small dim" style="margin:0">Next time, log all ${items.length} item${items.length > 1 ? 's' : ''} at once and adjust the amounts.</p><label class="f">Name<input id="mn" placeholder="Usual breakfast" autocomplete="off"></label><button class="big" id="ms" style="margin-top:16px">Save</button>`);
   $('#ms', d).onclick = () => { const n = val('mn'); if (!n) return toast('Give the meal a name.'); S.saved.push({ id: uid(), name: n, items }); save(); close(); toast('Saved. Find it under Add food, Saved meals.'); };
 }
 function logMeal(id) {
   const m = S.saved.find(x => x.id === id); if (!m) return;
   const its = m.items.map(i => { const f = i.fid !== 'quick' && food(i.fid); return f && f.unit === i.unit ? Object.assign({}, i, { name: f.name, k: f.k, p: f.p, src: codeOf(f) }) : i; });
-  const d = open(`<h1>${esc(m.name)}</h1><p class="small dim" style="margin:0 0 8px">Change any amount, or clear it to leave that item out.</p>${its.map(i => `<div class="set"><span class="grow">${esc(i.name)}</span><label class="row"><input class="mq" inputmode="decimal" value="${i.qty}" style="width:96px" aria-label="${esc(i.name)} amount"><span class="small dim" style="width:46px">${esc(i.unit)}</span></label></div>`).join('')}
+  const d = open(`<h1>${esc(m.name)}</h1><p class="small dim" style="margin:0 0 8px">Change any amount, or clear it to leave that item out.</p>${its.map(i => `<div class="set"><span class="grow">${esc(i.name)}</span><label class="row"><input class="mq" inputmode="decimal" value="${i.m ? i.m.n : i.qty}" style="width:84px" aria-label="${esc(i.name)} amount"><span class="small dim" style="width:76px">${esc(i.m ? i.m.l : i.unit)}</span></label></div>`).join('')}
   <button class="big" id="ml" style="margin-top:14px">Log meal</button><div class="acts" style="margin-bottom:0"><button class="btn bad" id="mx">Delete saved meal</button></div>`);
   $('#ml', d).onclick = () => {
     const q = $$('.mq', d).map(i => C.calc(i.value));
     if (q.some(x => !(x >= 0))) return toast('One of the amounts is not a number.');
     if (!q.some(x => x > 0)) return toast('Enter at least one amount.');
-    its.forEach((i, n) => { if (q[n] > 0) addEntry(Object.assign({}, i, { qty: q[n], expr: '' })); });
+    its.forEach((i, n) => { if (q[n] > 0) addEntry(Object.assign({}, i, i.m ? { qty: Math.round(q[n] * i.m.g * 10) / 10, m: Object.assign({}, i.m, { n: q[n] }) } : { qty: q[n] }, { expr: '' })); });
     save(); closeAll(); render(); toast(m.name + ' logged.');
   };
   $('#mx', d).onclick = () => ask('Delete saved meal?', `"${m.name}" will be removed from your saved meals. Your log stays as it is.`, 'Delete', () => { S.saved = S.saved.filter(x => x !== m); save(); close(); pickList(); }, true);
@@ -495,7 +537,7 @@ async function sendFile(name, obj, title) {
 }
 const exportIt = () => sendFile('uy-food-log-' + C.key(new Date()) + '.json', S, 'Save your backup');
 function shareFoods() {
-  if (!S.custom.length && !S.saved.length && !Object.keys(S.edits).length) return toast('Nothing to share yet. Add a food or save a meal first.');
+  if (!S.custom.length && !S.saved.length && !Object.keys(S.edits).length && !Object.keys(S.sizes).length) return toast('Nothing to share yet. Add a food or save a meal first.');
   sendFile('uy-food-log-foods-' + C.key(new Date()) + '.json', C.foodsFile(S), 'Share your foods');
 }
 function swap(s) { S = s; cur = view = null; save(); theme(); tick(); }
@@ -538,7 +580,8 @@ const act = {
   close: () => close(), picker, quick: () => quick(),
   pmode: (v, b) => { pmode = v; $$('.chips [data-a=pmode]', layers[layers.length - 1]).forEach(x => x.classList.toggle('on', x === b)); pickList(); },
   food: v => openPad(food(v)), key, addit: addIt,
-  lastqty: v => { pad.ex = v; pad.fresh = false; addIt(); },
+  lastqty: () => { const u = usage()[pad.f.id]; pad.m = u.m ? { l: u.m.l, g: u.m.g, s: u.m.s } : null; pad.ex = String(u.m ? u.m.n : u.qty); pad.fresh = false; addIt(); },
+  size: pickSize, newsize: () => sizeForm(), editsize: () => sizeForm(pad.m),
   edit: v => { const e = S.entries.find(x => x.id === v); if (e.fid === 'quick') return quick(e); openPad({ id: e.fid, name: e.name, unit: e.unit, k: e.k, p: e.p }, e); },
   delentry: v => remove(e => e.id === v, 'Deleted.'),
   del: () => { const id = pad.e.id; close(); act.delentry(id); },

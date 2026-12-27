@@ -116,7 +116,7 @@ t('same meal name with other items is added under a new name', () => {
 });
 t('foods-only file holds nothing personal', () => {
   const s = st({ entries: [E('1', '2026-12-20')], custom: [own('my-a', 'Dish', 2)], body: { sex: 'm', age: 40, cm: 170, kg: 70, act: 1.2 } }); C.setTarget(s, '2026-12-01', 2000, 125);
-  const f = C.foodsFile(s); A.deepEqual(Object.keys(f).sort(), ['custom', 'edits', 'saved', 'v']);
+  const f = C.foodsFile(s); A.deepEqual(Object.keys(f).sort(), ['custom', 'edits', 'saved', 'sizes', 'v']);
   const l = C.load(JSON.stringify(f)); A.equal(l.foodsOnly, true); A.equal(l.entries.length, 0); A.equal(l.custom.length, 1);
 });
 t('hostile file is cleaned', () => {
@@ -152,4 +152,24 @@ t('Open Food Facts answers', () => {
   A.equal(a.length, 2); A.equal(a[0].id, 'off-4800016644801'); A.equal(a[0].k, 5); A.equal(a[0].name, "Jack 'n Jill Piattos <b>"); A.equal(a[1].k, 1); A.equal(a[1].est, true);
   A.equal(C.off({ hits: [Object.assign({}, p, { brands: ["Jack 'n Jill"] })] }).length, 1); A.equal(C.off({ status: 0 }).length, 0); A.equal(C.off(null).length, 0);
   const s = C.load(JSON.stringify(st({ custom: [Object.assign(a[0], { ok: 5, op: .0667 })] }))); A.equal(s.custom[0].src, 'O'); A.equal(s.custom[0].ok, 5);
+});
+
+const Z = require('../www/measures.js'), sz = (id, l) => { const f = F.find(x => x.id === id); A.ok(f, id); const z = Z(f).find(x => x.l === l); A.ok(z, id + ' ' + l); return z.g; };
+t('sizes: Philippine measures and coverage', () => {
+  A.equal(sz('brown-rice', 'cup'), 160); A.equal(sz('white-rice', '½ cup'), 80); A.equal(sz('banana-latundan', 'pc'), 40); A.equal(sz('pandesal', 'pc, small'), 17); A.equal(sz('galunggong-air-fried', 'pc'), 35);
+  A.equal(sz('hard-boiled-egg', 'pc, medium'), 51); A.equal(sz('pork-meat-cooked', 'matchbox slice'), 30);
+  const w = F.filter(f => f.unit === 'g'), none = w.filter(f => !Z(f).length); A.deepEqual(none.map(f => f.name), []);
+  for (const f of w) for (const z of Z(f)) A.ok(z.l && z.g > 0 && z.g <= 400 && 'FUGNLT'.includes(z.s), f.name + z.l);
+  for (const f of F.filter(x => x.unit !== 'g' && x.unit !== 'ml')) A.equal(Z(f).length, 0);
+  const u = usda.filter(f => f.m); A.ok(u.length > 5000); for (const f of u) for (const z of Z(f)) A.ok(z.l && z.g > 0, f.name);
+  A.equal(Z(fnri.find(f => f.id === 'ph-H004'))[0].l, 'pc, medium'); A.deepEqual(Z({ id: 'my-1', name: 'Egg salad', unit: 'g' }), []);
+});
+t('sizes in text, backups and merges', () => {
+  const e = E('1', '2026-12-20', { qty: 102, m: { l: 'pc, medium', g: 51, s: 'N', n: 2 } });
+  A.equal(C.amount(e), '2 pc, medium ≈ 102g'); A.equal(C.amount(Object.assign({}, e, { uneaten: 20 })), '2 pc, medium ≈ 102g - 20g uneaten = 82g');
+  A.equal(C.amount(E('2', '2026-12-20', { qty: 80, m: { l: '½ cup', g: 80, n: 1 } })), '½ cup ≈ 80g'); A.equal(C.amount(E('2', '2026-12-20', { qty: 240, m: { l: '½ cup', g: 80, n: 3 } })), '3 × ½ cup ≈ 240g');
+  const s = st({ entries: [e], sizes: { 'brown-rice': [{ l: 'cup', g: 180 }] } }); A.deepEqual(C.load(JSON.stringify(s)), s);
+  const m = C.merge(s, C.load(JSON.stringify({ v: 'foods-1', sizes: { 'brown-rice': [{ l: 'Cup', g: 200 }, { l: 'sandok', g: 90 }, { l: '½ cup', g: 95 }, { l: 'bad', g: -1 }] } })), F, false).state;
+  A.deepEqual(m.sizes['brown-rice'], [{ l: 'cup', g: 180 }, { l: 'sandok', g: 90 }, { l: '½ cup', g: 95 }]);
+  A.deepEqual(C.load('{"v":1,"entries":[]}').sizes, {});
 });
