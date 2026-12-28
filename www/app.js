@@ -135,14 +135,15 @@ function renderDay() {
   let h = `<div class="daybar"><button class="sq" data-a="go" data-v="-1" aria-label="Previous day">‹</button><button class="grow" data-a="pickday"><h1>${dayName(view)}</h1><span class="small dim">${longDay(view)}</span></button><button class="sq" data-a="go" data-v="1" aria-label="Next day" ${isCur ? 'disabled style="opacity:.25"' : ''}>›</button></div>
   <div class="card">${gauge('k', t.k)}<div class="pro">${gauge('p', t.p)}</div></div>`;
   const ids = [...new Set(list.map(e => e.meal))]; let run = 0;
-  ids.forEach((id, i) => {
+  // Numbered and added up in the order eaten, shown newest first.
+  h += ids.map((id, i) => {
     const es = list.filter(e => e.meal === id), m = C.sum(es), openM = S.openMeal === id && isCur;
     run += m.k;
-    h += `<section class="tape"><header><span>Meal ${i + 1}</span><span class="n small dim">${N(m.p)}g protein</span></header>` +
+    return `<section class="tape"><header><span>Meal ${i + 1}</span><span class="n small dim">${N(m.p)}g protein</span></header>` +
       es.map(e => `<div class="lrow"><button class="line" data-a="edit" data-v="${e.id}"><span class="grow">${esc(e.name)}<br><span class="n small dim">${esc(e.fid === 'quick' ? 'quick add' : C.amount(e))} · ${N(C.prot(e))}g protein</span> ${entryTag(e)}</span><span class="n k">${N(C.kcal(e))}</span></button><button class="x" data-a="delentry" data-v="${e.id}" aria-label="Delete ${esc(e.name)}">✕</button></div>`).join('') +
-      `<div class="sum n"><span>${i ? 'Running total' : 'Total'}</span><span>${N(run)}</span></div>
+      `<div class="sum n"><span>Meal total</span><span>${N(m.k)} cal</span></div>${i ? `<div class="row sp n small dim"><span>Day total up to this meal</span><span>${N(run)} cal</span></div>` : ''}
       <div class="acts"><button class="btn ${openM ? 'go' : ''}" data-a="finish" data-v="${id}">${openM ? 'Finish meal' : 'Leftovers'}</button><button class="btn" data-a="savemeal" data-v="${id}">Save as meal</button><button class="btn bad" data-a="delmeal" data-v="${id}">Delete meal</button></div></section>`;
-  });
+  }).reverse().join('');
   if (!list.length) h += `<p class="dim" style="text-align:center;padding:26px 20px">Nothing logged ${isCur ? 'yet. Tap Add food, pick what you ate, and enter the grams.' : 'on this day. It is skipped in your running balance.'}</p>`;
   h += `<div class="acts">`;
   if (list.length) h += `<button class="btn" data-a="copy">Copy as tape</button><button class="btn bad" data-a="delday">Clear this day</button>`;
@@ -236,7 +237,9 @@ function mealFor(day) {
 }
 function addEntry(o) {
   const e = Object.assign({ id: uid(), day: view, meal: mealFor(view), ts: Date.now() }, o);
-  S.entries.push(e); session.push(e.id); return e;
+  S.entries.push(e); session.push(e.id);
+  if (tab === 'day') $('#view').scrollTop = 0; // the newest meal is at the top
+  return e;
 }
 function picker() {
   pq = ''; pmode = 'foods'; session = []; shown = 60; dbShown = 12;
