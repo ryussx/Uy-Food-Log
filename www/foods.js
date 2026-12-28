@@ -976,6 +976,20 @@ Fruit tea, 500 ml|180|0|chatime gong cha|serving|E
 Samgyupsal, pork belly, grilled|4.4|0.18|samgyeopsal korean liempo||E
 Samgyupsal, lean beef, grilled|2.2|0.28|samgyeopsal korean baka woosamgyup||E
 Pares with garlic rice and soup|720|33|beef baka meal|serving|E
+Bacon cheeseburger, grilled patty|292|19|hamburger homemade|pc|G
+Hotdog on a bun|293|11|sandwich ketchup|pc|G
+7-Eleven Spicy Cheesy Hungarian on a bun|335|15|hotdog sandwich 711 sausage|pc|E
+Sisig burger, homemade style|383|23|hamburger pork baboy butter|pc|E
+Corned beef pandesal|212|8|sandwich bread|pc|G
+Peanut butter on bread, 1 slice|145|6|sandwich tasty loaf|serving|G
+Turks beef wrap|350|20|shawarma pita baka|pc|G
+Zoie Sisilog|760|27|sisig silog java rice egg cheese sauce meal|serving|G
+Original Pares beef pares, sinangag and soup|923|57|baka garlic rice meal|serving|G
+Mr. Kebab beef and chicken kebab plate|619|34|chelo buttered rice tomato meal baka manok|serving|G
+Kenny Rogers grilled fish, garlic rice and muffin|643|35|roasters cream dory meal|serving|G
+Miguelito's avocado soft serve with cone|180|3|ice cream|pc|G
+Vanilla soft serve with cone and choco droplets|186|4|ice cream miguelitos sundae|pc|G
+Korean rice bite, tuna mayo|71|2|gimbap kimbap sushi|pc|G
 # Drinks
 *MX3 coffee|45|0.5|kape|sachet|L
 Hikari coffee|20|0.5|kape mocha|sachet|L
