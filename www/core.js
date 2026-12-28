@@ -38,6 +38,21 @@ C.calc = str => {
   }
   return Math.round((sum + sign * cur) * 1000) / 1000;
 };
+// ts is when an item was typed in; at is the time eaten, when the user has set one.
+C.at = e => e.at || e.ts || 0;
+// Meals by the time they started, items inside a meal by time.
+C.order = list => {
+  const start = {};
+  for (const e of list) start[e.meal] = Math.min(start[e.meal] ?? Infinity, C.at(e));
+  const first = {}; list.forEach((e, i) => { if (!(e.meal in first)) first[e.meal] = i; });
+  return list.map((e, i) => [e, i]).sort(([a, i], [b, j]) => a.meal === b.meal ? C.at(a) - C.at(b) || i - j : start[a.meal] - start[b.meal] || first[a.meal] - first[b.meal]).map(x => x[0]);
+};
+// The moment a clock time falls on, for a food day that may start at another hour.
+C.timeOn = (day, hhmm, reset) => {
+  const [h, m] = hhmm.split(':').map(Number), make = k => { const d = C.toDate(k); d.setHours(h, m, 0, 0); return d; };
+  for (const n of [0, 1, -1]) { const d = make(C.addDays(day, n)); if (C.autoDay(d, reset) === day) return d.getTime(); }
+  return make(day).getTime();
+};
 C.left = e => (e.bone || 0) + (e.uneaten || 0);
 C.net = e => Math.max(0, Math.round((e.qty - C.left(e)) * 1000) / 1000);
 C.kcal = e => C.net(e) * e.k;
@@ -115,6 +130,25 @@ C.body = ({ sex, age, cm, kg, act }) => {
   };
 };
 
+/* ---------- weight and blood pressure ---------- */
+// A weight keeps the number and unit it was typed in, so converting never changes it.
+C.LB = 0.45359237;
+C.toKg = (w, u) => u === 'lb' ? w * C.LB : w;
+C.conv = (w, from, to) => from === to ? w : C.r1(to === 'lb' ? w / C.LB : w * C.LB);
+C.weight = (r, u) => C.conv(r.w, r.u, u);
+C.okWeight = (w, u) => typeof w === 'number' && C.toKg(w, u) >= 20 && C.toKg(w, u) <= 400;
+C.okBP = (a, b) => a >= 50 && a <= 300 && b >= 20 && b <= 200 && a > b;
+C.okPulse = x => x >= 20 && x <= 250;
+const cleanReading = r => {
+  if (!r || typeof r !== 'object' || !isN(r.ts) || !r.ts || r.ts > 864e13) return null;
+  const o = { id: cid(r.id) || 'x-' + r.ts, ts: r.ts };
+  if ((r.u === 'kg' || r.u === 'lb') && C.okWeight(r.w, r.u)) { o.w = r.w; o.u = r.u; }
+  if (isN(r.sys) && isN(r.dia) && C.okBP(r.sys, r.dia)) { o.sys = r.sys; o.dia = r.dia; }
+  if (isN(r.pulse) && C.okPulse(r.pulse)) o.pulse = r.pulse;
+  return o.w || o.sys || o.pulse ? o : null;
+};
+C.byTime = l => l.slice().sort((a, b) => a.ts - b.ts);
+
 /* ---------- search ---------- */
 C.plain = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9%]+/g, ' ').trim();
 const near = (a, b) => { // one typo apart
@@ -181,9 +215,9 @@ C.tape = list => list.map(e => '+' + C.r1(C.kcal(e)) + ' - ' + (e.fid === 'quick
 
 /* ---------- saved data ---------- */
 C.fresh = () => ({
-  v: 1, entries: [], meals: [], custom: [], edits: {}, sizes: {}, hidden: [], favs: [], saved: [], targets: [], clears: { k: [], p: [] },
+  v: 1, entries: [], meals: [], custom: [], edits: {}, sizes: {}, hidden: [], favs: [], saved: [], targets: [], clears: { k: [], p: [] }, readings: [],
   manualDay: null, body: null,
-  settings: { reset: '00:00', carryK: true, carryP: true, limitK: 300, limitP: 0, theme: 'auto' }
+  settings: { reset: '00:00', carryK: true, carryP: true, limitK: 300, limitP: 0, theme: 'auto', wu: 'kg' }
 });
 const isN = x => typeof x === 'number' && isFinite(x) && x >= 0;
 // Files can come from other people, so every field is checked before it is used.
@@ -221,10 +255,12 @@ C.load = raw => {
   if (foodsOnly) return Object.assign(s, { foodsOnly: true });
   s.entries = o.entries.filter(e => okItem(e) && C.isKey(e.day)).map(e => {
     const c = Object.assign({ id: cid(e.id), day: e.day, meal: cid(e.meal), ts: isN(e.ts) ? e.ts : 0 }, cleanItem(e));
+    if (isN(e.at) && e.at && e.at < 864e13) c.at = e.at;
     if (!c.id) c.id = 'x-' + [c.day, c.ts, c.fid, c.qty, c.k].join('-').replace(/[^\w-]/g, '_');
     if (!c.meal) c.meal = 'x-' + c.day;
     return c;
   });
+  s.readings = C.byTime(arr(o.readings).map(cleanReading).filter(Boolean));
   s.favs = arr(o.favs).map(cid); s.hidden = arr(o.hidden).map(cid);
   s.targets = arr(o.targets).filter(t => C.isKey(t.from)).map(t => ({ from: t.from, k: isN(t.k) && t.k ? t.k : null, p: isN(t.p) && t.p ? t.p : null })).sort((a, b) => a.from < b.from ? -1 : 1);
   for (const w of ['k', 'p']) s.clears[w] = arr(o.clears && o.clears[w]).filter(c => C.isKey(c.day)).map(c => ({ day: c.day, on: C.isKey(c.on) ? c.on : c.day, was: Number.isFinite(c.was) ? c.was : 0 }));
@@ -237,6 +273,7 @@ C.load = raw => {
   for (const k of ['carryK', 'carryP']) if (typeof t[k] === 'boolean') u[k] = t[k];
   for (const k of ['limitK', 'limitP']) if (isN(t[k])) u[k] = t[k];
   if (['auto', 'light', 'dark'].includes(t.theme)) u.theme = t.theme;
+  if (t.wu === 'lb') u.wu = 'lb';
   return s;
 };
 // A file holding foods and saved meals only: no log, targets or body details.
@@ -246,7 +283,7 @@ C.foodsFile = s => ({ v: C.FOODS_V, custom: s.custom, edits: s.edits, sizes: s.s
 // Adds what `inc` has and `mine` lacks. Nothing in `mine` is changed or removed.
 C.merge = (mine, inc, base, withLog) => {
   const s = JSON.parse(JSON.stringify(mine));
-  const r = { foods: 0, foodsSame: 0, differ: [], meals: 0, mealsSame: 0, entries: 0, entriesSame: 0, days: 0 };
+  const r = { foods: 0, foodsSame: 0, differ: [], meals: 0, mealsSame: 0, entries: 0, entriesSame: 0, days: 0, readings: 0, readingsSame: 0 };
   const same = (a, b) => Math.abs(a.k - b.k) < 1e-3 && Math.abs(a.p - b.p) < 1e-3 && a.unit === b.unit;
   const now = () => base.concat(s.custom).map(f => Object.assign({}, f, s.edits[f.id]));
   const map = {};
@@ -285,6 +322,9 @@ C.merge = (mine, inc, base, withLog) => {
     }
     r.days = added.size;
     if (r.entries) s.entries.sort((a, b) => a.ts - b.ts);
+    const rid = new Set((s.readings = s.readings || []).map(x => x.id));
+    for (const x of inc.readings || []) { if (rid.has(x.id)) { r.readingsSame++; continue; } rid.add(x.id); s.readings.push(x); r.readings++; }
+    s.readings = C.byTime(s.readings);
   }
   return { state: s, r };
 };

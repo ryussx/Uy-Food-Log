@@ -1,6 +1,6 @@
 # UY Food Log
 
-An offline Android app for logging calories and protein by weight.
+An offline Android app for logging calories and protein by weight, plus body weight and blood pressure.
 
 **Download:** https://github.com/ryussx/uy-food-log/releases/download/latest/UY-Food-Log.apk
 

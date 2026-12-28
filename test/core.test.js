@@ -173,3 +173,23 @@ t('sizes in text, backups and merges', () => {
   A.deepEqual(m.sizes['brown-rice'], [{ l: 'cup', g: 180 }, { l: 'sandok', g: 90 }, { l: '½ cup', g: 95 }]);
   A.deepEqual(C.load('{"v":1,"entries":[]}').sizes, {});
 });
+
+t('weight, BP and backups', () => {
+  A.equal(C.conv(70, 'kg', 'lb'), 154.3); A.equal(C.conv(154.3, 'lb', 'kg'), 70); A.equal(C.weight({ w: 72.45, u: 'kg' }, 'kg'), 72.45);
+  const R = [{ id: 'a', ts: 5, w: 70, u: 'kg', sys: 120, dia: 80, pulse: 66 }, { id: 'b', ts: 9, w: 154, u: 'lb' }];
+  const s = st({ readings: R }); A.deepEqual(C.load(JSON.stringify(s)).readings, R);
+  const bad = [{ id: '1', ts: 1, w: 'x', u: 'kg' }, { id: '2', ts: 2, w: 70, u: 'st' }, { id: '3', ts: 3, sys: 80, dia: 120 }, null, { w: 70, u: 'kg' }, { id: '<b>', ts: 4, pulse: 70 }];
+  A.deepEqual(C.load(JSON.stringify(st({ readings: bad }))).readings, [{ id: 'b', ts: 4, pulse: 70 }]);
+  A.deepEqual(C.load('{"v":1,"entries":[]}').readings, []);
+  A.ok(!('readings' in C.foodsFile(s)));
+  const inc = st({ readings: [R[0], { id: 'c', ts: 7, w: 71, u: 'kg' }] }), m = C.merge(s, inc, F, true);
+  A.deepEqual(m.state.readings.map(r => r.id), ['a', 'c', 'b']); A.equal(m.r.readings, 1); A.equal(m.r.readingsSame, 1);
+  A.equal(C.merge(s, inc, F, false).state.readings.length, 2);
+});
+t('meal times', () => {
+  const at = (d, h) => new Date(`${d}T${h}:00`).getTime();
+  A.equal(C.timeOn('2026-12-28', '12:30', '00:00'), at('2026-12-28', '12:30')); A.equal(C.timeOn('2026-12-28', '01:00', '03:00'), at('2026-12-29', '01:00')); A.equal(C.timeOn('2026-12-28', '22:00', '21:00'), at('2026-12-27', '22:00'));
+  const l = [{ id: 1, meal: 'd', ts: 100 }, { id: 2, meal: 'd', ts: 110 }, { id: 3, meal: 'l', ts: 120, at: 50 }, { id: 4, meal: 'l', ts: 121, at: 40 }];
+  A.deepEqual(C.order(l).map(e => e.id), [4, 3, 1, 2]);
+  A.equal(C.load(JSON.stringify(st({ entries: [E('1', '2026-12-20', { at: 77 })] }))).entries[0].at, 77);
+});
