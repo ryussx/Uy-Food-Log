@@ -134,19 +134,19 @@ const numv = id => { const t = val(id); if (!t) return null; const n = C.calc(t)
 
 /* ---------- log ---------- */
 function gauge(which, eaten) {
-  const p = C.plan(S, view, which); const cal = which === 'k', dg = cal ? 0 : 1;
-  const head = cal ? `<div class="n total">${N(eaten, 0)}<span class="small dim"> cal</span></div>` : `<div class="row sp"><b>Protein</b><span class="n" style="font-size:21px;font-weight:600">${N(eaten)}g</span></div>`;
+  const p = C.show(S, view, which, eaten), cal = which === 'k', dg = cal ? 0 : 1;
+  const head = cal ? `<div class="n total">${N(p.count, 0)}<span class="small dim"> cal</span></div>` : `<div class="row sp"><b>Protein</b><span class="n" style="font-size:21px;font-weight:600">${N(p.count)}g</span></div>`;
   if (!p.base) return head;
-  const left = p.today - eaten, pct = p.today > 0 ? Math.min(100, eaten / p.today * 100) : 100;
+  const left = p.goal - p.count, pct = p.goal > 0 ? Math.max(0, Math.min(100, p.count / p.goal * 100)) : 100;
   const word = cal ? (left >= 0 ? 'left' : 'over') : (left > 0 ? 'to go' : 'above target');
   let m = '';
   if (p.balance) {
     const over = p.balance > 0, a = Math.abs(p.applied);
-    m = `<div class="n small dim">${N(p.base, dg)} target ${over ? '-' : '+'} ${N(a, dg)} carried over = ${N(p.today, dg)}</div>`;
-    if (p.limited) m += `<div class="n small dim">Balance: ${N(Math.abs(p.balance), dg)} ${over ? 'over' : 'under'}, ${N(a, dg)} applied today</div>`;
+    m = p.add ? `<div class="n small dim">${N(eaten, dg)}${cal ? '' : 'g'} eaten ${over ? '+' : '-'} ${N(a, dg)}${cal ? '' : 'g'} carried over</div>` : `<div class="n small dim">${N(p.base, dg)} target ${over ? '-' : '+'} ${N(a, dg)} carried over = ${N(p.today, dg)}</div>`;
+    if (p.limited) m += `<div class="n small dim">Balance: ${N(Math.abs(p.balance), dg)} ${over ? 'over' : 'under'}, ${N(a, dg)} ${p.add ? 'counted' : 'applied'} today</div>`;
   }
   return head + `<div class="bar ${cal && left < 0 ? 'over' : ''}"><i style="width:${pct}%"></i></div>
-  <div class="row sp n"><span class="${cal && left < 0 ? 'red' : ''}"><b>${N(Math.abs(left), cal ? 0 : 1)}</b>${cal ? ' cal' : 'g'} ${word}</span><span class="dim">of ${N(p.today, cal ? 0 : 1)}</span></div>${m}`;
+  <div class="row sp n"><span class="${cal && left < 0 ? 'red' : ''}"><b>${N(Math.abs(left), cal ? 0 : 1)}</b>${cal ? ' cal' : 'g'} ${word}</span><span class="dim">of ${N(p.goal, cal ? 0 : 1)}</span></div>${m}`;
 }
 function renderDay() {
   const list = dayList(view), t = C.sum(list), isCur = view === cur;
@@ -159,7 +159,7 @@ function renderDay() {
     run += m.k;
     return `<section class="tape"><header><span>Meal ${i + 1}${C.at(es[0]) ? ` <button class="time" data-a="mealtime" data-v="${id}" aria-label="Change time of meal ${i + 1}">${timeOf(es[0])}</button>` : ''}</span><span class="n small dim">${N(m.p)}g protein</span></header>` +
       es.map(e => `<div class="lrow"><button class="line" data-a="edit" data-v="${e.id}"><span class="grow">${esc(e.name)}<br><span class="n small dim">${esc(e.fid === 'quick' ? 'manual' : C.amount(e))} · ${N(C.prot(e))}g protein${C.at(e) ? ' · ' + timeOf(e) : ''}</span> ${entryTag(e)}</span><span class="n k">${N(C.kcal(e))}</span></button><button class="x" data-a="delentry" data-v="${e.id}" aria-label="Delete ${esc(e.name)}">✕</button></div>`).join('') +
-      `<div class="sum n"><span>Meal total</span><span>${N(m.k)} cal</span></div>${i ? `<div class="row sp n small dim"><span>Day total up to this meal</span><span>${N(run)} cal</span></div>` : ''}
+      `<div class="sum n"><span>Meal total</span><span>${N(m.k)} cal</span></div>${i ? `<div class="row sp n small dim"><span>Eaten up to this meal</span><span>${N(run)} cal</span></div>` : ''}
       <div class="acts"><button class="btn ${openM ? 'go' : ''}" data-a="finish" data-v="${id}">${openM ? 'Finish meal' : 'Leftovers'}</button><button class="btn" data-a="savemeal" data-v="${id}">Save as meal</button><button class="btn bad" data-a="delmeal" data-v="${id}">Delete meal</button></div></section>`;
   }).reverse().join('');
   if (!list.length) h += `<p class="dim" style="text-align:center;padding:26px 20px">Nothing logged ${isCur ? 'yet. Tap Add food, pick what you ate, and enter the grams.' : 'on this day. It is skipped in your running balance.'}</p>`;
@@ -222,13 +222,14 @@ function renderSettings() {
   <h2>Daily target</h2><div class="card"><div class="set"><span>${t.k || t.p ? `<b class="n">${t.k ? N(t.k) + ' cal' : ''}${t.k && t.p ? ', ' : ''}${t.p ? N(t.p) + 'g protein' : ''}</b>` : 'No target, just tracking'}</span><button class="btn" data-a="target">${t.k || t.p ? 'Change' : 'Set target'}</button></div>
   <div class="set"><span>Estimate my BMR and calorie needs</span><button class="btn" data-a="body">Calculate</button></div></div>
   <h2>Carry over to the next day</h2><div class="card">
+  <label class="set"><span>What it does</span><select data-s="carryAs"><option value="add">Adds to the day</option><option value="target" ${s.carryAs === 'target' ? 'selected' : ''}>Changes the target</option></select></label>
   <label class="set"><span>Calories</span><input type="checkbox" data-s="carryK" ${s.carryK ? 'checked' : ''}></label>
   <label class="set"><span>Most calories to shift in one day<br><span class="small dim">Blank for no limit</span></span><input inputmode="numeric" data-s="limitK" value="${s.limitK || ''}"></label>
   <label class="set"><span>Protein</span><input type="checkbox" data-s="carryP" ${s.carryP ? 'checked' : ''}></label>
   <label class="set"><span>Most protein (g) to shift in one day<br><span class="small dim">Blank for no limit</span></span><input inputmode="numeric" data-s="limitP" value="${s.limitP || ''}"></label>
   <div class="set"><span>Calorie balance<br><b class="n">${bal(bk, ' cal')}</b>${lastC('k')}</span><button class="btn" data-a="clear" data-v="k" ${bk ? '' : 'disabled style="opacity:.4"'}>Clear balance</button></div>
   <div class="set"><span>Protein balance<br><b class="n">${bal(bp, 'g')}</b>${lastC('p')}</span><button class="btn" data-a="clear" data-v="p" ${bp ? '' : 'disabled style="opacity:.4"'}>Clear balance</button></div>
-  <p class="small dim" style="margin:6px 0 0">The balance never clears by itself. It counts finished days with food logged, and needs a target. Today's calorie target won't be pushed below ${N(C.FLOOR)}; any extra stays in the balance.</p></div>
+  <p class="small dim" style="margin:6px 0 0">The balance never clears by itself. It counts finished days with food logged, and needs a target. ${s.carryAs === 'target' ? `Today's calorie target won't be pushed below ${N(C.FLOOR)}; any extra stays in the balance.` : `Your target stays the same. Extra calories are added only until ${N(C.FLOOR)} are left for the day; the rest stays in the balance.`}</p></div>
   <h2>Day reset</h2><div class="card"><label class="set"><span>New day starts at<br><span class="small dim">3:00 AM keeps late-night food on the same day</span></span><input type="time" data-s="reset" value="${s.reset}"></label></div>
   <h2>Look</h2><div class="card"><label class="set"><span>Theme</span><select data-s="theme">${[['auto', 'Phone setting'], ['light', 'Light'], ['dark', 'Dark']].map(o => `<option value="${o[0]}" ${o[0] === s.theme ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label></div>
   <h2>Food data</h2><div class="card small"><p style="margin-top:0"><b>FNRI:</b> Philippine Food Composition Tables, DOST-FNRI, copied from github.com/nedpals/fct-fnri-api. Calories are worked out from protein, fat and carbohydrate.</p><p><b>USDA:</b> National Nutrient Database, SR Legacy.</p><p><b>Open Food Facts:</b> online search only, Open Database License.</p><p style="margin-bottom:0"><b>Sizes:</b> cups, slices and pieces use FNRI household measures, Philippine egg grades, USDA weights, your old logs or a typical size. The amount screen shows which.</p><p style="margin-bottom:0"><b>Web listing:</b> figures found online, not from the restaurant itself. <b>Estimate:</b> a typical value for that food.</p></div>

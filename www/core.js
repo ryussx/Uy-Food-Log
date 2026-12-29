@@ -116,6 +116,13 @@ C.plan = (s, day, which) => {
   return { base, today: C.r1(base - a), balance, applied: a, limited: Math.abs(a - balance) > 0.05 };
 };
 
+// What the day shows. Carryover either joins the day's count (target stays put) or moves the target.
+// What is left to eat is the same both ways.
+C.show = (s, day, which, eaten) => {
+  const p = C.plan(s, day, which), add = s.settings.carryAs !== 'target';
+  return Object.assign(p, { add, count: C.r1(eaten + (add ? p.applied : 0)), goal: add ? p.base : p.today });
+};
+
 /* ---------- body estimates ---------- */
 C.ACT = [['Mostly sitting', 1.2], ['Light exercise, 1–3 days a week', 1.375], ['Moderate exercise, 3–5 days a week', 1.55], ['Hard exercise, 6–7 days a week', 1.725], ['Very hard daily training or physical job', 1.9]];
 C.body = ({ sex, age, cm, kg, act }) => {
@@ -217,7 +224,7 @@ C.tape = list => list.map(e => '+' + C.r1(C.kcal(e)) + ' - ' + (e.fid === 'quick
 C.fresh = () => ({
   v: 1, entries: [], meals: [], custom: [], edits: {}, sizes: {}, hidden: [], favs: [], saved: [], targets: [], clears: { k: [], p: [] }, readings: [],
   manualDay: null, body: null,
-  settings: { reset: '00:00', carryK: true, carryP: true, limitK: 300, limitP: 0, theme: 'auto', wu: 'kg' }
+  settings: { reset: '00:00', carryK: true, carryP: true, limitK: 300, limitP: 0, theme: 'auto', wu: 'kg', carryAs: 'add' }
 });
 const isN = x => typeof x === 'number' && isFinite(x) && x >= 0;
 // Files can come from other people, so every field is checked before it is used.
@@ -274,6 +281,7 @@ C.load = raw => {
   for (const k of ['limitK', 'limitP']) if (isN(t[k])) u[k] = t[k];
   if (['auto', 'light', 'dark'].includes(t.theme)) u.theme = t.theme;
   if (t.wu === 'lb') u.wu = 'lb';
+  if (t.carryAs === 'target') u.carryAs = 'target';
   return s;
 };
 // A file holding foods and saved meals only: no log, targets or body details.

@@ -193,3 +193,14 @@ t('meal times', () => {
   A.deepEqual(C.order(l).map(e => e.id), [4, 3, 1, 2]);
   A.equal(C.load(JSON.stringify(st({ entries: [E('1', '2026-12-20', { at: 77 })] }))).entries[0].at, 77);
 });
+
+t('carryover adds to the day or moves the target', () => {
+  const s = st({ entries: [eat('2026-12-27', 2300, 80), eat('2026-12-28', 500, 30)] }); C.setTarget(s, '2026-12-27', 2000, 100);
+  let k = C.show(s, '2026-12-28', 'k', 500), p = C.show(s, '2026-12-28', 'p', 30); A.deepEqual([k.count, k.goal, p.count, p.goal], [800, 2000, 10, 100]);
+  s.settings.carryAs = 'target'; k = C.show(s, '2026-12-28', 'k', 500); p = C.show(s, '2026-12-28', 'p', 30); A.deepEqual([k.count, k.goal, p.count, p.goal], [500, 1700, 30, 120]);
+  A.equal(C.load(JSON.stringify(s)).settings.carryAs, 'target');
+  const old = JSON.parse(JSON.stringify(s)); delete old.settings.carryAs; A.equal(C.load(old).settings.carryAs, 'add');
+  A.equal(C.balance(s, '2026-12-29', 'k'), -1200); // carryover is never counted twice
+  s.settings.carryAs = 'add'; A.equal(C.balance(s, '2026-12-29', 'k'), -1200);
+  A.deepEqual([C.show(st(), '2026-12-28', 'k', 500).count, C.show(st(), '2026-12-28', 'k', 500).base], [500, null]);
+});
