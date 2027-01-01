@@ -42,7 +42,7 @@ t('carryover examples from the plan', () => {
   A.equal(C.plan(s, '2026-12-28', 'k').today, 2150); A.equal(C.plan(s, '2026-12-28', 'p').today, 140);
 });
 t('limit holds the rest in the balance', () => {
-  const s = st({ entries: [eat('2026-12-26', 2900)] }); C.setTarget(s, '2026-12-26', 2000, null);
+  const s = st({ entries: [eat('2026-12-26', 2900)] }); C.setTarget(s, '2026-12-26', 2000, null); s.settings.limitK = 300;
   let p = C.plan(s, '2026-12-27', 'k'); A.deepEqual([p.balance, p.applied, p.today, p.limited], [900, 300, 1700, true]);
   s.entries.push(eat('2026-12-27', 1700));
   A.equal(C.plan(s, '2026-12-28', 'k').balance, 600);
@@ -121,7 +121,7 @@ t('foods-only file holds nothing personal', () => {
 });
 t('hostile file is cleaned', () => {
   const x = '"><img src=x onerror=alert(1)>', l = C.load(JSON.stringify(st({ entries: [E(x, '2026-12-20', { meal: x, unit: x, fid: x, expr: x, bone: x }), E('n', '2026-12-20', { k: 'x' })], custom: [own(x, 'A', 1, .1, x)], saved: [{ id: x, name: 'M', items: [E('q', '2026-12-20', { unit: x })] }], targets: [{ from: '2026-01-01', k: x, p: 5 }], settings: { theme: x, limitK: x, reset: x } })));
-  A.equal(l.entries.length, 1); A.equal(l.entries[0].expr, ''); A.equal(l.targets[0].k, null); A.equal(l.settings.limitK, 300); A.equal(l.settings.theme, 'auto');
+  A.equal(l.entries.length, 1); A.equal(l.entries[0].expr, ''); A.equal(l.targets[0].k, null); A.equal(l.settings.limitK, 0); A.equal(l.settings.theme, 'auto');
   A.doesNotMatch(JSON.stringify([l.entries, l.custom, l.saved]), /[<>]/);
 });
 
@@ -203,4 +203,12 @@ t('carryover adds to the day or moves the target', () => {
   A.equal(C.balance(s, '2026-12-29', 'k'), -1200); // carryover is never counted twice
   s.settings.carryAs = 'add'; A.equal(C.balance(s, '2026-12-29', 'k'), -1200);
   A.deepEqual([C.show(st(), '2026-12-28', 'k', 500).count, C.show(st(), '2026-12-28', 'k', 500).base], [500, null]);
+});
+
+t('late entries for yesterday carry over in full', () => {
+  const s = st({ entries: [eat('2026-12-31', 2700)] }); C.setTarget(s, '2026-12-31', 2400, 150);
+  A.equal(C.show(s, '2027-01-01', 'k', 0).count, 300);
+  s.entries.push(eat('2026-12-31', 707)); const p = C.show(s, '2027-01-01', 'k', 0); A.equal(p.count, 1007); A.equal(p.limited, false);
+  const old = JSON.parse(JSON.stringify(s)); old.settings.limitK = 300; delete old.settings.limV;
+  const l = C.load(old); A.equal(l.settings.limitK, 0); l.settings.limitK = 300; A.equal(C.load(JSON.stringify(l)).settings.limitK, 300);
 });

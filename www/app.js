@@ -143,7 +143,7 @@ function gauge(which, eaten) {
   if (p.balance) {
     const over = p.balance > 0, a = Math.abs(p.applied);
     m = p.add ? `<div class="n small dim">${N(eaten, dg)}${cal ? '' : 'g'} eaten ${over ? '+' : '-'} ${N(a, dg)}${cal ? '' : 'g'} carried over</div>` : `<div class="n small dim">${N(p.base, dg)} target ${over ? '-' : '+'} ${N(a, dg)} carried over = ${N(p.today, dg)}</div>`;
-    if (p.limited) m += `<div class="n small dim">Balance: ${N(Math.abs(p.balance), dg)} ${over ? 'over' : 'under'}, ${N(a, dg)} ${p.add ? 'counted' : 'applied'} today</div>`;
+    if (p.limited) m += `<div class="n small dim">Balance: ${N(Math.abs(p.balance), dg)} ${over ? 'over' : 'under'}, ${N(a, dg)} ${p.add ? 'counted' : 'applied'} today ${p.why === 'limit' ? '(your daily limit in Settings)' : `(keeps ${N(Math.min(C.FLOOR, p.base), 0)} cal for the day)`}</div>`;
   }
   return head + `<div class="bar ${cal && left < 0 ? 'over' : ''}"><i style="width:${pct}%"></i></div>
   <div class="row sp n"><span class="${cal && left < 0 ? 'red' : ''}"><b>${N(Math.abs(left), cal ? 0 : 1)}</b>${cal ? ' cal' : 'g'} ${word}</span><span class="dim">of ${N(p.goal, cal ? 0 : 1)}</span></div>${m}`;

@@ -109,11 +109,11 @@ C.plan = (s, day, which) => {
   const st = s.settings, on = which === 'k' ? st.carryK : st.carryP;
   if (!on) return { base, today: base, balance: 0, applied: 0, limited: false };
   const balance = C.balance(s, day, which), lim = which === 'k' ? st.limitK : st.limitP;
-  let a = lim ? Math.max(-lim, Math.min(lim, balance)) : balance;
+  let a = lim ? Math.max(-lim, Math.min(lim, balance)) : balance, why = 'limit';
   const floor = which === 'k' ? Math.min(C.FLOOR, base) : 0;
-  if (base - a < floor) a = base - floor;
+  if (base - a < floor) { a = base - floor; why = 'floor'; }
   a = C.r1(a);
-  return { base, today: C.r1(base - a), balance, applied: a, limited: Math.abs(a - balance) > 0.05 };
+  return { base, today: C.r1(base - a), balance, applied: a, limited: Math.abs(a - balance) > 0.05, why };
 };
 
 // What the day shows. Carryover either joins the day's count (target stays put) or moves the target.
@@ -224,7 +224,7 @@ C.tape = list => list.map(e => '+' + C.r1(C.kcal(e)) + ' - ' + (e.fid === 'quick
 C.fresh = () => ({
   v: 1, entries: [], meals: [], custom: [], edits: {}, sizes: {}, hidden: [], favs: [], saved: [], targets: [], clears: { k: [], p: [] }, readings: [],
   manualDay: null, body: null,
-  settings: { reset: '00:00', carryK: true, carryP: true, limitK: 300, limitP: 0, theme: 'auto', wu: 'kg', carryAs: 'add' }
+  settings: { reset: '00:00', carryK: true, carryP: true, limitK: 0, limV: 2, limitP: 0, theme: 'auto', wu: 'kg', carryAs: 'add' }
 });
 const isN = x => typeof x === 'number' && isFinite(x) && x >= 0;
 // Files can come from other people, so every field is checked before it is used.
@@ -279,6 +279,8 @@ C.load = raw => {
   if (/^([01]\d|2[0-3]):[0-5]\d$/.test(t.reset)) u.reset = t.reset;
   for (const k of ['carryK', 'carryP']) if (typeof t[k] === 'boolean') u[k] = t[k];
   for (const k of ['limitK', 'limitP']) if (isN(t[k])) u[k] = t[k];
+  // Early versions came with a 300-calorie limit nobody had asked for.
+  if (t.limV !== 2 && u.limitK === 300) u.limitK = 0;
   if (['auto', 'light', 'dark'].includes(t.theme)) u.theme = t.theme;
   if (t.wu === 'lb') u.wu = 'lb';
   if (t.carryAs === 'target') u.carryAs = 'target';
